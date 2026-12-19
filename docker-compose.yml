@@ -7,7 +7,7 @@ services:
       DATABASE_URL: postgres://zipmenu:${POSTGRES_PASSWORD}@db:5432/zipmenu
       UPLOAD_DIR: /data/uploads
     ports:
-      - "127.0.0.1:3000:3000"   # put nginx / Cloudflare Tunnel in front
+      - "127.0.0.1:${APP_PORT:-3010}:3000"   # host port; Apache proxies zipmenu.com to it
     volumes:
       - uploads:/data/uploads
     depends_on:

@@ -22,7 +22,13 @@ Free AI menus and a directory for small, local restaurants. Anyone snaps a photo
 ```bash
 cp .env.example .env      # set ANTHROPIC_API_KEY and POSTGRES_PASSWORD
 docker compose up -d --build
-# app on 127.0.0.1:3000 — put nginx or a Cloudflare Tunnel in front for zipmenu.com
+# app on 127.0.0.1:3010 (APP_PORT in .env) — Apache proxies zipmenu.com to it
+```
+
+Update to the latest version from GitHub:
+
+```bash
+./deploy.sh
 ```
 
 Local test without an API key: set `MOCK_EXTRACT=1` and every upload returns a sample menu.
