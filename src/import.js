@@ -4,6 +4,7 @@
 //   docker compose exec app node src/import.js seed/wenatchee-98801-98802.csv            # make drafts to review
 //   docker compose exec app node src/import.js seed/wenatchee-98801-98802.csv --publish  # publish directly
 //   ... --only "Shakti"                                                                    # just matching rows
+//   ... --debug                                                                           # save page text to /tmp/zipmenu-import/
 //
 // CSV columns: name,city,state,zip,address,phone,website,menu_url,cuisine
 // menu_url is optional; without it the menu page/PDF is found from the website's links.
@@ -36,8 +37,9 @@ async function main() {
   const args = process.argv.slice(2);
   const file = args.find(a => !a.startsWith('--') && args[args.indexOf(a) - 1] !== '--only');
   const publish = args.includes('--publish');
+  const debug = args.includes('--debug');
   const only = args.includes('--only') ? args[args.indexOf('--only') + 1].toLowerCase() : '';
-  if (!file) { console.log('Usage: node src/import.js <file.csv> [--publish] [--only "name"]'); process.exit(1); }
+  if (!file) { console.log('Usage: node src/import.js <file.csv> [--publish] [--only "name"] [--debug]'); process.exit(1); }
 
   await migrate();
   const rows = parseCsv(fs.readFileSync(file, 'utf8')).filter(r => !only || r.name.toLowerCase().includes(only));
@@ -58,9 +60,16 @@ async function main() {
       console.log(`  found: ${content.texts.length} page(s) of text, ${content.pdfs.length} PDF(s), ${content.images.length} image(s)`);
       content.sources.forEach(s => console.log('   ·', s));
 
+      if (debug) {
+        fs.mkdirSync('/tmp/zipmenu-import', { recursive: true });
+        const f = `/tmp/zipmenu-import/${slugify(row.name)}.txt`;
+        fs.writeFileSync(f, content.seenText || '(no page text)');
+        console.log('  debug: page text saved to', f);
+      }
       const { menu, usage, model } = await extractMenu({ texts: content.texts, pdfs: content.pdfs.map(p => p.buf), images: content.images.map(i => i.buf) });
-      if (menu.is_menu === false || !(menu.sections || []).length) throw new Error('the AI found no menu in that content');
-      const items = menu.sections.reduce((n, s) => n + (s.items || []).length, 0);
+      const items = (menu.sections || []).reduce((n, s) => n + (s.items || []).length, 0);
+      (menu.warnings || []).forEach(w => console.log('  AI note:', w));
+      if (!items) throw new Error('the AI found no menu items in that content' + (debug ? '' : ' (rerun with --debug to see the page text)'));
       console.log(`  read ${menu.sections.length} sections, ${items} items (${usage?.input_tokens || 0} in / ${usage?.output_tokens || 0} out tokens)`);
 
       // The CSV is the source of truth for name and location; the AI fills the gaps
