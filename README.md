@@ -1,0 +1,72 @@
+# ZipMenu (zipmenu.com) — v0.1
+
+Free AI menus and a directory for small, local restaurants. Anyone snaps a photo of a menu, Claude reads it into structured JSON (English + Spanish), the uploader checks it, and it goes live at `zipmenu.com/<state>/<city>/<restaurant>` in one of four templates.
+
+## What's in v0.1
+
+| Page | What it does |
+|---|---|
+| `/` | Directory: search (name, cuisine, city, **any dish on any menu**), filter by state / city / cuisine |
+| `/<state>/<city>` | City directory page (SEO landing page) |
+| `/add` | Upload 1–6 menu photos + city/state; `/add?r=<id>` uploads a newer menu for an existing restaurant |
+| `/review/<key>` | Edit what the AI read (EN/ES names, descriptions, prices, sections) beside the photos, then publish |
+| `/<state>/<city>/<slug>` | Public menu. `?lang=es` Spanish, `?t=cantina` previews a template. schema.org Menu JSON-LD, hreflang |
+| `/claim/<id>` | Placeholder for the owner claim flow (next phase) |
+
+**Text orders:** when a restaurant has `text_orders = true` and an `sms_number`, items become tappable and a bar builds an SMS on the diner's own phone (`sms:` link). No texting service, no 10DLC. Only owners will be able to turn this on.
+
+**Templates:** `classic` (default), `cantina`, `chalk`, `modern` — all in `public/templates.css`, all styling the same markup. Add one = add a CSS block + an entry in `TEMPLATES` in `src/util.js`.
+
+## Run it
+
+```bash
+cp .env.example .env      # set ANTHROPIC_API_KEY and POSTGRES_PASSWORD
+docker compose up -d --build
+# app on 127.0.0.1:3000 — put nginx or a Cloudflare Tunnel in front for zipmenu.com
+```
+
+Local test without an API key: set `MOCK_EXTRACT=1` and every upload returns a sample menu.
+
+The schema in `src/schema.sql` is applied automatically on every start (idempotent).
+
+## Menu JSON
+
+```json
+{
+  "source_language": "es",
+  "sections": [{
+    "id": "s1",
+    "name": {"en": "Tacos", "es": "Tacos"},
+    "note": {"en": "Corn tortillas", "es": "Tortilla de maíz"},
+    "items": [{
+      "id": "91e45ac2",
+      "name": {"en": "Al Pastor", "es": "Al Pastor"},
+      "desc": {"en": "Marinated pork, pineapple", "es": "Cerdo adobado con piña"},
+      "price": 2.75,
+      "price_text": "",            // "S 8 / L 12", "Market price" when not one number
+      "options": {"en": "", "es": ""},
+      "tags": ["spicy"]            // spicy | veg | vegan | gf | new | popular
+    }]
+  }]
+}
+```
+
+Restaurant details (name, address, phone, hours, cuisine, tagline) live on the `restaurants` row. Each upload is a row in `menus`; publishing marks the previous menu `replaced`, so history is kept.
+
+## How the AI step works
+
+`src/extract.js` resizes photos to ≤1600 px JPEG (sharp, EXIF-rotated), sends all pages in one request with a forced `save_menu` tool call, so the output always matches the schema. Model is `ANTHROPIC_MODEL` (default Sonnet). Token counts are saved per menu (`ai_input_tokens`, `ai_output_tokens`) so you can watch cost. Uploads are rate-limited per IP (`UPLOADS_PER_HOUR`).
+
+## Rules that protect the data
+
+- Diner uploads never overwrite a **claimed** restaurant's details — only the menu (and owners will get the option to lock that too).
+- Everything the browser sends back is re-validated (`src/menu.js`): lengths capped, prices parsed, unknown fields dropped.
+- All text is HTML-escaped on render; JSON in pages is `<`-escaped.
+
+## Next phases
+
+1. **Claim by phone** — call/text a code to the restaurant's public number; owner account; then the owner dashboard: edit menu, pick template, hours, text orders, lock menu.
+2. **Seed restaurants** from OpenStreetMap/Overture for the Wenatchee Valley; auto-hide chains via `brand:wikidata`.
+3. **Moderation** — "report this menu", admin hide (`is_hidden`), purge unpublished drafts + photos after 7 days.
+4. **Search** — Postgres full-text (tsvector) once there are a few thousand menus.
+5. QR code poster per restaurant ("Scan for our menu").
