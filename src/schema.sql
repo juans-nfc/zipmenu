@@ -51,3 +51,5 @@ CREATE INDEX IF NOT EXISTS restaurants_geo_idx ON restaurants (lat, lng);
 CREATE INDEX IF NOT EXISTS restaurants_city_idx ON restaurants (state, city_slug);
 CREATE INDEX IF NOT EXISTS restaurants_cuisine_idx ON restaurants (lower(cuisine));
 CREATE INDEX IF NOT EXISTS menus_restaurant_idx ON menus (restaurant_id, status);
+
+ALTER TABLE menus ADD COLUMN IF NOT EXISTS source_url TEXT;   -- where a web-imported menu came from

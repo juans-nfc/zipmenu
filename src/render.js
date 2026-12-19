@@ -145,6 +145,7 @@ function reviewPage({ draft, restaurant }) {
         hours: (ai.hours?.en || ai.hours?.es) ? ai.hours : (restaurant.hours || { en: '', es: '' }), tagline: ai.tagline || restaurant.tagline };
     })() : draft.data.restaurant || {},
     found: draft.data.found || [],
+    source: draft.source_url || '',
     warnings: draft.data.warnings || [],
     states: STATES
   };
@@ -163,8 +164,8 @@ function reviewPage({ draft, restaurant }) {
 // ---------- Public menu page ----------
 function menuPage({ r, menu, lang, template, photosCount }) {
   const L = {
-    en: { spicy: 'Spicy', veg: 'Vegetarian', vegan: 'Vegan', gf: 'Gluten-free', new: 'New', popular: 'Popular', switch: 'Español', verified: 'Menu verified by owner', diner: 'Menu added by a diner', updated: 'Updated', claim: 'Own this restaurant? Claim it', update: 'Upload a newer menu', prices: 'Prices may have changed — confirm with the restaurant.', visit: 'Visit', directions: 'Directions', phone: 'Phone', call: 'Call', hours: 'Hours', web: 'Website' },
-    es: { visit: 'Visítenos', directions: 'Cómo llegar', phone: 'Teléfono', call: 'Llamar', hours: 'Horario', web: 'Sitio web', spicy: 'Picante', veg: 'Vegetariano', vegan: 'Vegano', gf: 'Sin gluten', new: 'Nuevo', popular: 'Popular', switch: 'English', verified: 'Menú verificado por el dueño', diner: 'Menú agregado por un cliente', updated: 'Actualizado', claim: '¿Es su restaurante? Reclámelo', update: 'Subir un menú más reciente', prices: 'Los precios pueden cambiar — confirme con el restaurante.' }
+    en: { spicy: 'Spicy', veg: 'Vegetarian', vegan: 'Vegan', gf: 'Gluten-free', new: 'New', popular: 'Popular', switch: 'Español', verified: 'Menu verified by owner', diner: 'Menu added by a diner', updated: 'Updated', claim: 'Own this restaurant? Claim it', update: 'Upload a newer menu', prices: 'Prices may have changed — confirm with the restaurant.', visit: 'Visit', web_src: 'Menu from the restaurant’s website:', directions: 'Directions', phone: 'Phone', call: 'Call', hours: 'Hours', web: 'Website' },
+    es: { visit: 'Visítenos', web_src: 'Menú del sitio web del restaurante:', directions: 'Cómo llegar', phone: 'Teléfono', call: 'Llamar', hours: 'Horario', web: 'Sitio web', spicy: 'Picante', veg: 'Vegetariano', vegan: 'Vegano', gf: 'Sin gluten', new: 'Nuevo', popular: 'Popular', switch: 'English', verified: 'Menú verificado por el dueño', diner: 'Menú agregado por un cliente', updated: 'Actualizado', claim: '¿Es su restaurante? Reclámelo', update: 'Subir un menú más reciente', prices: 'Los precios pueden cambiar — confirme con el restaurante.' }
   }[lang];
   const url = restaurantUrl(r);
   const other = lang === 'es' ? 'en' : 'es';
@@ -225,7 +226,7 @@ function menuPage({ r, menu, lang, template, photosCount }) {
         ${r.website ? `<div><b>${L.web}</b><a href="https://${esc(r.website)}" rel="noopener nofollow">${esc(r.website)}</a></div>` : ''}
       </div>
     </section>
-    <footer class="m-foot">${r.claimed ? '✓ ' + L.verified : L.diner} · ${L.updated} ${esc(updated)}<br>${L.prices}</footer>
+    <footer class="m-foot">${r.claimed ? '✓ ' + L.verified : menu.source === 'web' && menu.source_url ? `${L.web_src} <a href="${esc(menu.source_url)}" rel="nofollow noopener">${esc(new URL(menu.source_url).hostname.replace(/^www\./, ''))}</a>` : L.diner} · ${L.updated} ${esc(updated)}<br>${L.prices}</footer>
   </article>
   <p class="after"><a href="/add?r=${r.id}">${L.update}</a>${r.claimed ? '' : ` · <a href="/claim/${r.id}">${L.claim}</a>`}</p>
 </main>

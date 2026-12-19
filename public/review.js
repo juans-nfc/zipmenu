@@ -62,7 +62,7 @@
       <p><button class="ghost" data-act="addsec">+ Add section</button></p>
       <div class="pubbar"><button class="btn" id="pub">Publish menu</button><span id="pmsg" class="status" role="status"></span></div>
     </div>
-    <aside class="photos">${boot.photos.map((p, i) => `<a href="${esc(p)}" target="_blank" rel="noopener"><img src="${esc(p)}" alt="Menu photo ${i + 1}"></a>`).join('')}</aside></div>`;
+    <aside class="photos">${boot.source ? `<div class="panel"><h2>Source</h2><p>Read from the restaurant’s website. Compare before publishing:</p><p><a href="${esc(boot.source)}" target="_blank" rel="noopener">${esc(boot.source)}</a></p></div>` : ''}${boot.photos.map((p, i) => `<a href="${esc(p)}" target="_blank" rel="noopener"><img src="${esc(p)}" alt="Menu photo ${i + 1}"></a>`).join('')}</aside></div>`;
   }
 
   function set(k, v) {

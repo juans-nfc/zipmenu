@@ -64,6 +64,21 @@ Restaurant details (name, address, phone, hours, cuisine, tagline) live on the `
 
 `src/extract.js` resizes photos to ≤1600 px JPEG (sharp, EXIF-rotated), sends all pages in one request with a forced `save_menu` tool call, so the output always matches the schema. Model is `ANTHROPIC_MODEL` (default Sonnet). Token counts are saved per menu (`ai_input_tokens`, `ai_output_tokens`) so you can watch cost. Uploads are rate-limited per IP (`UPLOADS_PER_HOUR`).
 
+## Import menus from restaurant websites
+
+`src/import.js` reads a CSV of restaurants (`name,city,state,zip,address,phone,website,menu_url,cuisine`), finds each menu on the
+restaurant's **own website** (menu page text, linked menu PDFs, menu images), reads it with Claude and saves it.
+
+```bash
+docker compose exec app node src/import.js seed/wenatchee-98801-98802.csv             # drafts → prints a review link for each
+docker compose exec app node src/import.js seed/wenatchee-98801-98802.csv --publish   # publish without review
+docker compose exec app node src/import.js seed/wenatchee-98801-98802.csv --only "shakti"
+```
+
+- Only the restaurant's own site is used; links to Facebook, Toast, DoorDash, Yelp, OpenTable etc. are skipped. `robots.txt` is respected.
+- Imported menus show “Menu from the restaurant's website” with a link to the source. Claimed restaurants are never overwritten.
+- Sites that build the menu with JavaScript (some Wix/Squarespace/Toast pages) show no text to read; the row fails with a clear message. Give that row a `menu_url` pointing at a PDF, or add the menu by photo.
+
 ## Map
 
 - Pins are placed from each restaurant's address after publish, in a slow background queue: **US Census geocoder** (free, no key) for street addresses, then **OpenStreetMap Nominatim** (1 request/second, contact in `GEOCODE_CONTACT`). City-only listings get a city point, spread slightly so pins don't stack. Anything missing is retried on startup.

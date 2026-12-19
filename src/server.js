@@ -11,6 +11,7 @@ const { sanitizeMenu, sanitizeRestaurant } = require('./menu');
 const { STATES, TEMPLATES, slugify, restaurantUrl } = require('./util');
 const R = require('./render');
 const geo = require('./geocode');
+const { publishDraft, PublishError } = require('./publish');
 
 const PORT = +process.env.PORT || 3000;
 const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(__dirname, '..', 'uploads');
@@ -170,53 +171,13 @@ app.get('/review/:key', wrap(async (req, res) => {
 }));
 
 app.post('/api/review/:key/publish', express.json({ limit: '1mb' }), wrap(async (req, res) => {
-  const client = await pool.connect();
   try {
-    await client.query('BEGIN');
-    const draft = (await client.query(`SELECT * FROM menus WHERE draft_key = $1 FOR UPDATE`, [req.params.key])).rows[0];
-    if (!draft || draft.status !== 'draft') { await client.query('ROLLBACK'); return res.status(404).json({ error: 'This draft was already published or has expired.' }); }
-
-    const menu = addIds(sanitizeMenu(req.body.menu));
-    if (!menu.sections.length) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'The menu is empty.' }); }
-
-    const info = sanitizeRestaurant(req.body.restaurant);
-    let r;
-    if (draft.restaurant_id) {
-      r = (await client.query('SELECT * FROM restaurants WHERE id = $1 FOR UPDATE', [draft.restaurant_id])).rows[0];
-    } else {
-      if (!info.name) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Add the restaurant name.' }); }
-      if (!STATES[info.state] || !info.city) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Add the city and state.' }); }
-      const key = [info.state, slugify(info.city), slugify(info.name)];
-      r = (await client.query('SELECT * FROM restaurants WHERE state=$1 AND city_slug=$2 AND slug=$3 FOR UPDATE', key)).rows[0];
-      if (!r) {
-        r = (await client.query(
-          `INSERT INTO restaurants (state, city_slug, slug, name, city, address, zip, phone, website, cuisine, hours, tagline)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
-          [...key, info.name, info.city, info.address, info.zip, info.phone, info.website, info.cuisine, info.hours, info.tagline])).rows[0];
-      }
-    }
-    if (!r.claimed) {
-      // Unclaimed: the newest upload fills in or corrects contact details. Claimed: owner's details are never touched.
-      r = (await client.query(
-        `UPDATE restaurants SET address = COALESCE(NULLIF($2,''), address), zip = COALESCE(NULLIF($3,''), zip),
-           phone = COALESCE(NULLIF($4,''), phone), website = COALESCE(NULLIF($5,''), website),
-           cuisine = COALESCE(NULLIF($6,''), cuisine),
-           hours = CASE WHEN ($7::jsonb->>'en') <> '' OR ($7::jsonb->>'es') <> '' THEN $7::jsonb ELSE hours END,
-           tagline = CASE WHEN ($8::jsonb->>'en') <> '' OR ($8::jsonb->>'es') <> '' THEN $8::jsonb ELSE tagline END,
-           updated_at = now() WHERE id = $1 RETURNING *`,
-        [r.id, info.address, info.zip, info.phone, info.website, info.cuisine, info.hours, info.tagline])).rows[0];
-    }
-
-    await client.query(`UPDATE menus SET status = 'replaced' WHERE restaurant_id = $1 AND status = 'published'`, [r.id]);
-    await client.query(`UPDATE menus SET status = 'published', restaurant_id = $2, data = $3, published_at = now() WHERE id = $1`, [draft.id, r.id, menu]);
-    await client.query(`UPDATE restaurants SET current_menu_id = $2, updated_at = now() WHERE id = $1`, [r.id, draft.id]);
-    await client.query('COMMIT');
-    geo.enqueue(r.id);
-    res.json({ url: restaurantUrl(r) });
+    const { url } = await publishDraft(req.params.key, req.body.menu, req.body.restaurant);
+    res.json({ url });
   } catch (e) {
-    await client.query('ROLLBACK').catch(() => {});
+    if (e instanceof PublishError) return res.status(e.status).json({ error: e.message });
     throw e;
-  } finally { client.release(); }
+  }
 }));
 
 // ---------- Claim (next phase) ----------

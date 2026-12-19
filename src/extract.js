@@ -59,7 +59,9 @@ const MENU_TOOL = {
   }
 };
 
-const PROMPT = `These photos are pages of one restaurant's menu, in order. Transcribe the whole menu by calling the save_menu tool exactly once. Do not answer in text.
+const PROMPT = `The content above is one restaurant's menu: photos, PDF pages and/or text copied from the restaurant's website. Transcribe the whole food and drink menu by calling the save_menu tool exactly once. Do not answer in text.
+- Website text also contains navigation, events, reviews and other non-menu text: ignore all of that.
+- If there are several menus (breakfast, lunch, dinner, drinks), keep them all, and start each section name with the menu name, e.g. "Dinner – Pasta".
 
 Rules:
 - Look everywhere (header, logo, footer, back page, stamps, stickers) for the restaurant's name, street address, city, state, ZIP, phone, website and hours, and put them in restaurant. Leave a field empty when it is not printed; never guess.
@@ -88,15 +90,21 @@ function addIds(menu) {
   return menu;
 }
 
-async function extractMenu(jpegBuffers) {
+// input: array of JPEG buffers (photo uploads), or { images: [buf], pdfs: [buf], texts: [{url, text}] } (web import)
+async function extractMenu(input) {
   if (process.env.MOCK_EXTRACT === '1') return { menu: addIds(sampleMenu()), usage: { input_tokens: 0, output_tokens: 0 }, model: 'mock' };
+  const src = Array.isArray(input) ? { images: input, pdfs: [], texts: [] } : input;
 
   const Anthropic = require('@anthropic-ai/sdk');
   const client = new Anthropic(); // reads ANTHROPIC_API_KEY
   const model = process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5';
 
-  const content = jpegBuffers.map(b => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b.toString('base64') } }));
-  content.push({ type: 'text', text: PROMPT });
+  const content = [
+    ...(src.pdfs || []).map(b => ({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: b.toString('base64') } })),
+    ...(src.images || []).map(b => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: b.toString('base64') } })),
+    ...(src.texts || []).map(t => ({ type: 'text', text: `Text copied from ${t.url}:\n\n${t.text}` })),
+    { type: 'text', text: PROMPT }
+  ];
 
   const res = await client.messages.create({
     model,
