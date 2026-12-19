@@ -180,10 +180,10 @@ function reviewPage({ draft, restaurant }) {
 }
 
 // ---------- Public menu page ----------
-function menuPage({ r, menu, lang, template, photosCount }) {
+function menuPage({ r, menu, lang, template, qr = '' }) {
   const L = {
-    en: { spicy: 'Spicy', veg: 'Vegetarian', vegan: 'Vegan', gf: 'Gluten-free', new: 'New', popular: 'Popular', switch: 'Español', verified: 'Menu verified by owner', diner: 'Menu added by a diner', updated: 'Updated', claim: 'Own this restaurant? Claim it', update: 'Upload a newer menu', prices: 'Prices may have changed — confirm with the restaurant.', visit: 'Visit', web_src: 'Menu from the restaurant’s website:', directions: 'Directions', phone: 'Phone', call: 'Call', hours: 'Hours', web: 'Website' },
-    es: { visit: 'Visítenos', web_src: 'Menú del sitio web del restaurante:', directions: 'Cómo llegar', phone: 'Teléfono', call: 'Llamar', hours: 'Horario', web: 'Sitio web', spicy: 'Picante', veg: 'Vegetariano', vegan: 'Vegano', gf: 'Sin gluten', new: 'Nuevo', popular: 'Popular', switch: 'English', verified: 'Menú verificado por el dueño', diner: 'Menú agregado por un cliente', updated: 'Actualizado', claim: '¿Es su restaurante? Reclámelo', update: 'Subir un menú más reciente', prices: 'Los precios pueden cambiar — confirme con el restaurante.' }
+    en: { spicy: 'Spicy', veg: 'Vegetarian', vegan: 'Vegan', gf: 'Gluten-free', new: 'New', popular: 'Popular', switch: 'Español', verified: 'Menu verified by owner', diner: 'Menu added by a diner', updated: 'Updated', claim: 'Own this restaurant? Claim it', update: 'Upload a newer menu', prices: 'Prices may have changed — confirm with the restaurant.', share: 'Share', shareTitle: 'Share this menu', scanPhone: 'Scan to open on your phone', scanNear: 'Show this to someone nearby — they scan it with their camera', copy: 'Copy link', copied: 'Link copied', dlqr: 'Download QR', poster: 'Print a QR poster', close: 'Close', visit: 'Visit', web_src: 'Menu from the restaurant’s website:', directions: 'Directions', phone: 'Phone', call: 'Call', hours: 'Hours', web: 'Website' },
+    es: { share: 'Compartir', shareTitle: 'Compartir este menú', scanPhone: 'Escanee para abrirlo en su teléfono', scanNear: 'Muéstrelo a alguien cerca: lo escanea con su cámara', copy: 'Copiar enlace', copied: 'Enlace copiado', dlqr: 'Descargar QR', poster: 'Imprimir póster QR', close: 'Cerrar', visit: 'Visítenos', web_src: 'Menú del sitio web del restaurante:', directions: 'Cómo llegar', phone: 'Teléfono', call: 'Llamar', hours: 'Horario', web: 'Sitio web', spicy: 'Picante', veg: 'Vegetariano', vegan: 'Vegano', gf: 'Sin gluten', new: 'Nuevo', popular: 'Popular', switch: 'English', verified: 'Menú verificado por el dueño', diner: 'Menú agregado por un cliente', updated: 'Actualizado', claim: '¿Es su restaurante? Reclámelo', update: 'Subir un menú más reciente', prices: 'Los precios pueden cambiar — confirme con el restaurante.' }
   }[lang];
   const url = restaurantUrl(r);
   const other = lang === 'es' ? 'en' : 'es';
@@ -227,7 +227,8 @@ function menuPage({ r, menu, lang, template, photosCount }) {
 <link rel="alternate" hreflang="en" href="${esc(SITE + url)}"><link rel="alternate" hreflang="es" href="${esc(SITE + url)}?lang=es">
 <script type="application/ld+json">${jsonForScript(ld)}</script>`,
     body: `<main class="stage">
-  <p class="crumbs"><a href="/?state=${r.state}">${esc(STATES[r.state] || r.state.toUpperCase())}</a> › <a href="/${r.state}/${r.city_slug}">${esc(r.city)}</a> › <a href="?lang=${other}${template !== r.template ? '&t=' + template : ''}" hreflang="${other}">${L.switch}</a></p>
+  <p class="crumbs"><a href="/?state=${r.state}">${esc(STATES[r.state] || r.state.toUpperCase())}</a> › <a href="/${r.state}/${r.city_slug}">${esc(r.city)}</a> › <a href="?lang=${other}${template !== r.template ? '&t=' + template : ''}" hreflang="${other}">${L.switch}</a>
+    <button type="button" class="qr-btn" id="qrOpen" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM18 18h3v3h-3zM18 14h3v2M14 18h2v3" fill="none" stroke="currentColor" stroke-width="2"/></svg>${L.share}</button></p>
   <article class="menu t-${esc(template)}" ${orders ? `data-sms="${esc(r.sms_number)}" data-phone="${esc(r.phone || r.sms_number)}" data-lang="${lang}"` : ''}>
     <header class="m-head"><h2>${esc(r.name)}</h2>
       ${tr(r.tagline, lang) ? `<p class="m-tag">${esc(tr(r.tagline, lang))}</p>` : ''}
@@ -247,14 +248,58 @@ function menuPage({ r, menu, lang, template, photosCount }) {
     <footer class="m-foot">${r.claimed ? '✓ ' + L.verified : menu.source === 'web' && menu.source_url ? `${L.web_src} <a href="${esc(menu.source_url)}" rel="nofollow noopener">${esc(new URL(menu.source_url).hostname.replace(/^www\./, ''))}</a>` : L.diner} · ${L.updated} ${esc(updated)}<br>${L.prices}</footer>
   </article>
   <p class="after"><a href="/add?r=${r.id}">${L.update}</a>${r.claimed ? '' : ` · <a href="/claim/${r.id}">${L.claim}</a>`}</p>
+  <aside class="share" aria-label="${L.shareTitle}" data-url="${esc(SITE + url)}" data-title="${esc(r.name)}" data-copied="${L.copied}">
+    <h3>${L.shareTitle}</h3>
+    <button type="button" class="qr-box" id="qrBig" aria-label="${L.shareTitle}">${qr}</button>
+    <p class="qr-cap"><span class="wide-only">${L.scanPhone}</span><span class="narrow-only">${L.scanNear}</span></p>
+    <div class="share-act">
+      <button type="button" class="chip" id="shNative" hidden>${L.share}</button>
+      <button type="button" class="chip" id="shCopy">${L.copy}</button>
+      <a class="chip" href="${url}/qr.png" download>${L.dlqr}</a>
+      <a class="chip" href="${url}/poster" target="_blank" rel="noopener">${L.poster}</a>
+    </div>
+  </aside>
 </main>
+<div class="qr-full" id="qrFull" role="dialog" aria-modal="true" aria-label="${L.shareTitle}" hidden>
+  <div class="qr-full-in"><b>${esc(r.name)}</b><div class="qr-full-code">${qr}</div><p>${L.scanNear}</p>
+  <button type="button" class="btn" id="qrClose">${L.close}</button></div>
+</div>
 ${orders ? `<div class="cart" id="cart"><div class="cart-in"><div class="cart-sum" id="sum"></div><div class="cart-act"><button id="clear" type="button">✕</button><a id="text" href="#">Text order</a></div></div></div>` : ''}`,
-    scripts: orders ? ['/static/order.js'] : []
+    scripts: ['/static/share.js?v=1', ...(orders ? ['/static/order.js'] : [])]
   });
+}
+
+function posterPage({ r, svg, url }) {
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(r.name)} — QR menu poster</title>
+<link rel="stylesheet" href="${FONTS}">
+<style>
+@page{size:letter;margin:0.5in}
+*{box-sizing:border-box}body{margin:0;font-family:"Source Sans 3",sans-serif;color:#17110e;background:#eee}
+.sheet{width:7.5in;min-height:10in;margin:20px auto;background:#fff;padding:.6in .5in;display:flex;flex-direction:column;align-items:center;text-align:center;box-shadow:0 4px 20px rgba(0,0,0,.15)}
+h1{font:800 44px/1.05 Manrope,sans-serif;letter-spacing:-1px;margin:0 0 6px}
+.sub{font-size:20px;margin:0 0 24px;color:#555}
+.code{width:4.6in;height:4.6in;padding:.15in;border:6px solid #e8461e;border-radius:28px}.code svg{width:100%;height:100%;display:block}
+.cta{font:800 34px Manrope,sans-serif;margin:24px 0 2px}.cta-es{font:700 24px Manrope,sans-serif;color:#e8461e;margin:0 0 18px}
+.url{font-size:15px;color:#555;word-break:break-all}
+.brand{margin-top:auto;display:flex;align-items:center;gap:6px;font:800 22px Manrope,sans-serif;letter-spacing:-.6px}.brand b{color:#e8461e}.brand svg{width:26px;height:26px}
+.bar{text-align:center;margin:16px}.bar button{font:700 16px sans-serif;padding:12px 24px;border:0;border-radius:99px;background:#e8461e;color:#fff;cursor:pointer}
+@media print{body{background:#fff}.sheet{margin:0;box-shadow:none;width:auto;min-height:auto}.bar{display:none}}
+</style></head><body>
+<div class="bar"><button onclick="window.print()">Print this poster</button></div>
+<div class="sheet">
+  <h1>${esc(r.name)}</h1>
+  <p class="sub">${esc([r.address, r.city].filter(Boolean).join(', '))}</p>
+  <div class="code">${svg}</div>
+  <p class="cta">Scan for our menu</p>
+  <p class="cta-es">Escanea para ver el menú</p>
+  <p class="url">${esc(url.replace(/^https?:\/\//, ''))}</p>
+  <div class="brand">${PIN}<span><b>zip</b>menu</span></div>
+</div></body></html>`;
 }
 
 function message({ title, text, status = 200 }) {
   return { status, html: page({ title: `${title} — ZipMenu`, body: `<section class="wrap narrow"><h1>${esc(title)}</h1><p>${text}</p><p><a class="btn" href="/">Back to ZipMenu</a></p></section>` }) };
 }
 
-module.exports = { page, directory, addPage, reviewPage, menuPage, message, TEMPLATES };
+module.exports = { page, directory, addPage, reviewPage, menuPage, posterPage, message, TEMPLATES };

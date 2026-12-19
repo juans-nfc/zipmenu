@@ -13,6 +13,8 @@ const R = require('./render');
 const geo = require('./geocode');
 const { publishDraft, PublishError } = require('./publish');
 const phone = require('./phone');
+const QR = require('qrcode');
+const SITE = process.env.PUBLIC_URL || 'https://zipmenu.com';
 
 const PORT = +process.env.PORT || 3000;
 const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(__dirname, '..', 'uploads');
@@ -230,6 +232,28 @@ app.get('/:state/:city', wrap(async (req, res, next) => {
   return renderDirectory(req, res, { state, city: req.params.city.toLowerCase(), cityName: c.city });
 }));
 
+// ---------- QR codes and printable poster ----------
+async function findRestaurant(params) {
+  return (await q('SELECT * FROM restaurants WHERE state=$1 AND city_slug=$2 AND slug=$3 AND NOT is_hidden AND current_menu_id IS NOT NULL',
+    [params.state.toLowerCase(), params.city.toLowerCase(), params.slug.toLowerCase()])).rows[0];
+}
+const qrOpts = { errorCorrectionLevel: 'M', margin: 2, color: { dark: '#17110e', light: '#ffffff' } };
+
+app.get('/:state/:city/:slug/qr.svg', wrap(async (req, res, next) => {
+  const r = await findRestaurant(req.params); if (!r) return next();
+  res.set('Cache-Control', 'public, max-age=86400').type('image/svg+xml').send(await QR.toString(SITE + restaurantUrl(r), { ...qrOpts, type: 'svg' }));
+}));
+app.get('/:state/:city/:slug/qr.png', wrap(async (req, res, next) => {
+  const r = await findRestaurant(req.params); if (!r) return next();
+  res.set({ 'Cache-Control': 'public, max-age=86400', 'Content-Disposition': `attachment; filename="${r.slug}-zipmenu-qr.png"` })
+    .type('image/png').send(await QR.toBuffer(SITE + restaurantUrl(r), { ...qrOpts, width: 1200 }));
+}));
+app.get('/:state/:city/:slug/poster', wrap(async (req, res, next) => {
+  const r = await findRestaurant(req.params); if (!r) return next();
+  const svg = await QR.toString(SITE + restaurantUrl(r), { ...qrOpts, type: 'svg' });
+  res.type('html').send(R.posterPage({ r, svg, url: SITE + restaurantUrl(r) }));
+}));
+
 app.get('/:state/:city/:slug', wrap(async (req, res, next) => {
   const r = (await q('SELECT * FROM restaurants WHERE state=$1 AND city_slug=$2 AND slug=$3 AND NOT is_hidden',
     [req.params.state.toLowerCase(), req.params.city.toLowerCase(), req.params.slug.toLowerCase()])).rows[0];
@@ -237,7 +261,8 @@ app.get('/:state/:city/:slug', wrap(async (req, res, next) => {
   const menu = (await q('SELECT * FROM menus WHERE id = $1', [r.current_menu_id])).rows[0];
   const lang = req.query.lang === 'es' ? 'es' : 'en';
   const template = TEMPLATE_IDS.has(req.query.t) ? req.query.t : (TEMPLATE_IDS.has(r.template) ? r.template : 'classic');
-  res.type('html').send(R.menuPage({ r, menu, lang, template }));
+  const qr = await QR.toString(SITE + restaurantUrl(r), { ...qrOpts, type: 'svg' });
+  res.type('html').send(R.menuPage({ r, menu, lang, template, qr }));
 }));
 
 app.get('/healthz', (req, res) => res.send('ok'));

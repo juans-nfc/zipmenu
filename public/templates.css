@@ -86,3 +86,30 @@ button.item{cursor:pointer}
 .t-cantina .m-contact{border:2px solid #2a1608;border-radius:12px;padding:16px;margin:26px 24px 0;background:#00897b;color:#fff;box-shadow:5px 5px 0 #c2185b}.t-cantina .m-contact h3{font:400 26px "Alfa Slab One",serif;color:#fff}.t-cantina .mc-grid a{background:#f9b000;color:#2a1608;border-color:#2a1608}
 .t-chalk .m-contact{border-top:2px dashed rgba(255,255,255,.35);text-align:center}.t-chalk .m-contact h3{font:700 34px Caveat,cursive;color:#ffd75e}.t-chalk .mc-grid div{justify-items:center}.t-chalk .mc-grid a{justify-self:center;color:#ffd75e}
 .t-modern .m-contact{border:0;margin:26px 24px 0;padding:18px;border-radius:14px;background:#111;color:#fff}.t-modern .m-contact h3{font:800 22px Manrope,sans-serif}.t-modern .mc-grid a{background:#ff5a1f;border-color:#ff5a1f;color:#fff}
+
+/* ---------- Share / QR ---------- */
+.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.qr-btn{margin-inline-start:auto;display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:6px 14px;border:1.5px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink);font-weight:700;cursor:pointer}
+.qr-btn svg{width:18px;height:18px}
+.share{max-width:780px;margin:18px auto 0;padding:18px;border-radius:18px;background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow);display:grid;grid-template-columns:150px 1fr;gap:4px 18px;align-items:center}
+.share h3{grid-column:2;margin:0;font:800 20px Manrope,sans-serif}
+.qr-box{grid-row:1/4;padding:8px;border:0;border-radius:12px;background:#fff;cursor:zoom-in;line-height:0}
+.qr-box svg{width:100%;height:auto}
+.qr-cap{grid-column:2;margin:0;color:var(--mute);font-size:14px}
+.share-act{grid-column:2;display:flex;flex-wrap:wrap;gap:6px}
+.share-act .chip{text-decoration:none;display:inline-flex;align-items:center;font-size:14px}
+.wide-only{display:none}
+@media(max-width:520px){.share{grid-template-columns:110px 1fr}.share-act{grid-column:1/-1}}
+/* Desktop: QR floats beside the menu, ready for a phone camera */
+@media(min-width:1240px){
+  .share{position:fixed;top:96px;right:max(16px,calc((100vw - 780px)/2 - 280px));width:240px;margin:0;grid-template-columns:1fr;text-align:center;z-index:5}
+  .share h3,.qr-cap,.share-act{grid-column:1}.qr-box{grid-row:auto}
+  .share-act{justify-content:center}.wide-only{display:inline}.narrow-only{display:none}
+  .qr-btn{display:none}
+}
+.qr-full{position:fixed;inset:0;z-index:2000;background:rgba(23,17,14,.92);display:grid;place-items:center;padding:16px}
+.qr-full[hidden]{display:none}
+.qr-full-in{width:min(92vw,460px);background:#fff;color:#17110e;border-radius:24px;padding:24px;text-align:center}
+.qr-full-in b{font:800 24px Manrope,sans-serif}
+.qr-full-code{margin:14px 0;line-height:0}.qr-full-code svg{width:100%;height:auto}
+.qr-full-in p{margin:0 0 16px;color:#555}
