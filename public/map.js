@@ -8,7 +8,7 @@
   const fmt = d => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const PIN = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 45s15-14.5 15-26a15 15 0 0 0-30 0c0 11.5 15 26 15 26z" fill="#e8461e" stroke="#fff" stroke-width="2.5"/><path d="M17.5 12.5h13l-13 13h13" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-  let map, layer, markers = new Map(), quiet = true;
+  let map, layer, markers = new Map(), quiet = true, userTouched = false;
 
   // ----- list / map toggle (phones) -----
   function setView(v) {
@@ -25,14 +25,31 @@
     if (map || !window.L) return;
     map = L.map('map', { scrollWheelZoom: false, zoomControl: true });
     map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
-    // CARTO requires a (free) key on every tile request; without it tiles show a watermark
-    L.tileLayer('https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png' + (boot.cartoKey ? '?key=' + encodeURIComponent(boot.cartoKey) : ''), {
+    // CARTO basemap (needs a free key). If CARTO refuses the tiles (bad key, website restriction, quota),
+    // switch to the standard OpenStreetMap tiles so the map is never blank.
+    const carto = L.tileLayer('https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png' + (boot.cartoKey ? '?key=' + encodeURIComponent(boot.cartoKey) : ''), {
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
-    }).addTo(map);
+    });
+    let errors = 0, loaded = 0, switched = false;
+    carto.on('tileload', () => { loaded++; });
+    carto.on('tileerror', e => {
+      if (switched || loaded > 0 || ++errors < 3) return;
+      switched = true;
+      console.warn('ZipMenu: CARTO map tiles were refused; using OpenStreetMap tiles instead. Check CARTO_KEY and its website restriction.', e.tile && e.tile.src);
+      map.removeLayer(carto);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+      }).addTo(map);
+    });
+    carto.addTo(map);
     layer = L.layerGroup().addTo(map);
     draw(boot.rows, true);
-    setTimeout(() => { quiet = false; }, 400);
+    // Fonts/CSS can change the container size after Leaflet measured it: re-measure and re-center once settled
+    const refit = () => { if (userTouched) { map.invalidateSize(); return; } quiet = true; map.invalidateSize(); draw(boot.rows, true); setTimeout(() => { quiet = false; }, 400); };
+    addEventListener('load', refit); setTimeout(refit, 600);
+    map.on('dragstart zoomstart', () => { if (!quiet) userTouched = true; });
+    setTimeout(() => { quiet = false; }, 800);
     // Show "Search this area" when the viewer pans or zooms (not when we move the map ourselves)
     map.on('dragstart', () => { areaBtn.hidden = false; });
     map.on('zoomstart', () => { if (!quiet) areaBtn.hidden = false; });
@@ -51,7 +68,8 @@
       m.addTo(layer); markers.set(String(r.id), m);
     }
     if (fit) {
-      if (pts.length) map.fitBounds(L.latLngBounds(pts.map(r => [r.lat, r.lng])).pad(0.15), { maxZoom: 14 });
+      if (pts.length === 1) map.setView([pts[0].lat, pts[0].lng], 14);
+      else if (pts.length) map.fitBounds(L.latLngBounds(pts.map(r => [r.lat, r.lng])).pad(0.15), { maxZoom: 14 });
       else map.setView([39.5, -98.35], 4);
     }
     const note = $('mapnote'); if (note) note.hidden = pts.length > 0;

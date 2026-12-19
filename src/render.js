@@ -96,7 +96,7 @@ function directory({ rows, filters, cities, cuisines, heading }) {
   </div>
 </section>
 <script id="points" type="application/json">${jsonForScript({ rows: points, filters: f, cartoKey: process.env.CARTO_KEY || '' })}</script>`,
-    scripts: ['/static/map.js?v=1']
+    scripts: ['/static/map.js?v=2']
   });
 }
 
