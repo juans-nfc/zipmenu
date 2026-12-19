@@ -153,7 +153,10 @@ async function collectMenu(website, menuUrl) {
     const text = htmlToText(html);
     out.seenText = (out.seenText || '') + `\n\n===== ${page.url} =====\n` + text.slice(0, 20000);
     const priced = (text.match(/\$?\d{1,3}\.\d{2}\b|\$\d{1,3}\b/g) || []).length;
-    if (priced >= 5) { out.texts.push({ url: page.url, text: text.slice(0, 60000) }); out.sources.push(page.url); }
+    // Read a page when it has prices, or when it is clearly the menu page (given as menu_url, or /menu in the address)
+    // even without prices, since some restaurants list dishes with no prices online
+    const menuPage = url === menuUrl || /menu/i.test(new URL(page.url).pathname);
+    if (priced >= 5 || (menuPage && text.length > 500)) { out.texts.push({ url: page.url, text: text.slice(0, 60000) }); out.sources.push(page.url); }
     // Menus posted as PDFs or images on the menu page
     for (const l of links(html, page.url)) {
       if (/\.pdf($|\?)/i.test(l.url) && /menu|food|dinner|lunch/i.test(l.url + l.text) && !seen.has(l.url) && out.pdfs.length < 3) {
@@ -161,7 +164,7 @@ async function collectMenu(website, menuUrl) {
         try { if (await allowed(l.url)) { const p = await get(l.url); out.pdfs.push({ url: p.url, buf: p.buf }); out.sources.push(p.url); } } catch (e) { console.warn('  skip', l.url, e.message); }
       }
     }
-    if (priced < 5) {
+    if (priced < 5 && !(menuPage && text.length > 500)) {
       // Menu posted as photos: take images named "menu" first, then large images on a menu-ish page
       const imgs = images(html, page.url);
       const pool = [...imgs.named, ...(MENUISH.test(page.url) ? imgs.other : [])];
