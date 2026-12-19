@@ -64,6 +64,20 @@ Restaurant details (name, address, phone, hours, cuisine, tagline) live on the `
 
 `src/extract.js` resizes photos to ≤1600 px JPEG (sharp, EXIF-rotated), sends all pages in one request with a forced `save_menu` tool call, so the output always matches the schema. Model is `ANTHROPIC_MODEL` (default Sonnet). Token counts are saved per menu (`ai_input_tokens`, `ai_output_tokens`) so you can watch cost. Uploads are rate-limited per IP (`UPLOADS_PER_HOUR`).
 
+## Phone verification (anti-spam)
+
+Uploading and publishing need a verified US mobile number: the diner gets a 6-digit code by text, and a signed cookie keeps them verified for 30 days on that device. Limits: codes expire in 10 min, 5 wrong tries, 3 codes/number/hour, 6 codes/IP/hour, `UPLOADS_PER_PHONE_DAY` uploads per number. Only the uploader's number can publish their draft. Numbers are never shown publicly.
+
+Set `SMS_PROVIDER` in `.env` — `log` (testing: code appears in `docker compose logs app`), `textbee`, `twilio` (Verify) or `telnyx` (Verify) — plus `SESSION_SECRET`.
+
+Block a spammer and hide what they uploaded:
+
+```bash
+docker compose exec db psql -U zipmenu -c "select p.id, p.e164, count(m.*) uploads from phones p left join menus m on m.uploader_phone_id = p.id group by p.id order by uploads desc limit 20;"
+docker compose exec db psql -U zipmenu -c "update phones set blocked = true where e164 = '+15095550142';"
+docker compose exec db psql -U zipmenu -c "update restaurants set is_hidden = true where current_menu_id in (select m.id from menus m join phones p on p.id = m.uploader_phone_id where p.e164 = '+15095550142');"
+```
+
 ## Import menus from restaurant websites
 
 `src/import.js` reads a CSV of restaurants (`name,city,state,zip,address,phone,website,menu_url,cuisine`), finds each menu on the

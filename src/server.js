@@ -12,6 +12,7 @@ const { STATES, TEMPLATES, slugify, restaurantUrl } = require('./util');
 const R = require('./render');
 const geo = require('./geocode');
 const { publishDraft, PublishError } = require('./publish');
+const phone = require('./phone');
 
 const PORT = +process.env.PORT || 3000;
 const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(__dirname, '..', 'uploads');
@@ -89,7 +90,8 @@ app.get('/', wrap((req, res) => renderDirectory(req, res)));
 app.get('/add', wrap(async (req, res) => {
   let restaurant = null;
   if (req.query.r) restaurant = (await q('SELECT * FROM restaurants WHERE id = $1', [+req.query.r || 0])).rows[0] || null;
-  res.type('html').send(R.addPage({ restaurant }));
+  const next = /^\/review\/[\w-]+$/.test(String(req.query.next || '')) ? req.query.next : '';
+  res.type('html').send(R.addPage({ restaurant, phone: await phone.currentPhone(req), next }));
 }));
 
 const upload = multer({
@@ -104,7 +106,33 @@ const extractLimit = rateLimit({
   message: { error: 'Too many uploads from this connection. Try again in an hour.' }
 });
 
-app.post('/api/extract', extractLimit, (req, res, next) => {
+// ---------- Phone verification ----------
+const verifyLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 20, standardHeaders: 'draft-7', legacyHeaders: false,
+  message: { error: 'Too many tries. Try again in an hour.' } });
+const verifyErr = (res, e) => { if (e instanceof phone.VerifyError) return res.status(e.status).json({ error: e.message }); throw e; };
+
+app.post('/api/verify/start', verifyLimit, express.json(), wrap(async (req, res) => {
+  try { res.json(await phone.startVerification(req.body.phone, req.ip)); } catch (e) { verifyErr(res, e); }
+}));
+app.post('/api/verify/check', verifyLimit, express.json(), wrap(async (req, res) => {
+  try {
+    const p = await phone.checkVerification(req.body.phone, req.body.code);
+    phone.setCookie(req, res, p.id);
+    res.json({ ok: true });
+  } catch (e) { verifyErr(res, e); }
+}));
+app.post('/api/verify/forget', (req, res) => { phone.clearCookie(res); res.json({ ok: true }); });
+
+// Uploads need a verified phone (checked before the photos are even read)
+const needPhone = wrap(async (req, res, next) => {
+  const p = await phone.currentPhone(req);
+  if (!p) return res.status(401).json({ error: 'Verify your mobile number first.', needVerify: true });
+  try { await phone.checkUploadQuota(p.id); } catch (e) { return verifyErr(res, e); }
+  req.phone = p;
+  next();
+});
+
+app.post('/api/extract', extractLimit, needPhone, (req, res, next) => {
   upload.array('photos', MAX_PHOTOS)(req, res, err => {
     if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? `Each photo must be under ${MAX_MB} MB.` : err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE' ? `Up to ${MAX_PHOTOS} photos.` : 'Upload failed.' });
     next();
@@ -152,9 +180,9 @@ app.post('/api/extract', extractLimit, (req, res, next) => {
     await fs.writeFile(path.join(UPLOAD_DIR, name), jpegs[i]);
     photos.push(name);
   }
-  await q(`INSERT INTO menus (draft_key, restaurant_id, data, photos, uploader_ip, ai_model, ai_input_tokens, ai_output_tokens)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-    [key, restaurant?.id || null, data, photos, req.ip, result.model, result.usage?.input_tokens || 0, result.usage?.output_tokens || 0]);
+  await q(`INSERT INTO menus (draft_key, restaurant_id, data, photos, uploader_ip, uploader_phone_id, ai_model, ai_input_tokens, ai_output_tokens)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    [key, restaurant?.id || null, data, photos, req.ip, req.phone.id, result.model, result.usage?.input_tokens || 0, result.usage?.output_tokens || 0]);
   res.json({ review: '/review/' + key });
 }));
 
@@ -166,11 +194,19 @@ app.get('/review/:key', wrap(async (req, res) => {
     const r = (await q('SELECT * FROM restaurants WHERE id = $1', [draft.restaurant_id])).rows[0];
     return res.redirect(r ? restaurantUrl(r) : '/');
   }
+  const p = await phone.currentPhone(req);
+  if (!p) return res.redirect('/add?next=' + encodeURIComponent('/review/' + draft.draft_key));
+  if (draft.uploader_phone_id && draft.uploader_phone_id !== p.id)
+    return send(res, R.message({ title: 'Open this on your phone', text: 'Only the person who uploaded this menu can publish it. Open the link on the phone or computer you used to upload.', status: 403 }));
   const restaurant = draft.restaurant_id ? (await q('SELECT * FROM restaurants WHERE id = $1', [draft.restaurant_id])).rows[0] : null;
   res.type('html').send(R.reviewPage({ draft, restaurant }));
 }));
 
 app.post('/api/review/:key/publish', express.json({ limit: '1mb' }), wrap(async (req, res) => {
+  const p = await phone.currentPhone(req);
+  if (!p) return res.status(401).json({ error: 'Verify your mobile number first.', needVerify: true });
+  const d = (await q('SELECT uploader_phone_id FROM menus WHERE draft_key = $1', [req.params.key])).rows[0];
+  if (d?.uploader_phone_id && d.uploader_phone_id !== p.id) return res.status(403).json({ error: 'Only the person who uploaded this menu can publish it.' });
   try {
     const { url } = await publishDraft(req.params.key, req.body.menu, req.body.restaurant);
     res.json({ url });

@@ -141,3 +141,10 @@ button,input,select,textarea{font:inherit}
 .ghost{min-height:44px;padding:8px 16px;border:2px dashed var(--line);border-radius:12px;background:transparent;color:var(--ink);font-weight:700;cursor:pointer}
 .ghost:hover{border-color:var(--zip);color:var(--zip)}
 .pubbar{position:sticky;bottom:0;padding:12px 0;background:var(--bg);display:flex;gap:12px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line)}
+
+/* Phone verification */
+.verify h2{font:800 22px Manrope,sans-serif;margin:0}
+.fine{font-size:13px;color:var(--mute);margin:0}
+.link{border:0;background:none;padding:0;color:var(--zip);font-weight:700;text-decoration:underline;cursor:pointer;min-height:auto}
+.verified{margin:14px 0 0;font-weight:600;color:#2e7d32}
+#vCode{font:700 26px/1 Manrope,sans-serif;letter-spacing:8px;text-align:center}

@@ -53,3 +53,25 @@ CREATE INDEX IF NOT EXISTS restaurants_cuisine_idx ON restaurants (lower(cuisine
 CREATE INDEX IF NOT EXISTS menus_restaurant_idx ON menus (restaurant_id, status);
 
 ALTER TABLE menus ADD COLUMN IF NOT EXISTS source_url TEXT;   -- where a web-imported menu came from
+
+-- Uploaders verify a mobile number by text before they can add menus
+CREATE TABLE IF NOT EXISTS phones (
+  id          SERIAL PRIMARY KEY,
+  e164        TEXT UNIQUE NOT NULL,          -- +15095550142
+  verified_at TIMESTAMPTZ,
+  blocked     BOOLEAN NOT NULL DEFAULT FALSE,
+  note        TEXT,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS phone_codes (
+  id          SERIAL PRIMARY KEY,
+  phone       TEXT NOT NULL,
+  code_hash   TEXT,                          -- null when the SMS provider checks the code (Twilio/Telnyx Verify)
+  ip          TEXT,
+  attempts    INTEGER NOT NULL DEFAULT 0,
+  expires_at  TIMESTAMPTZ NOT NULL,
+  used_at     TIMESTAMPTZ,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS phone_codes_phone_idx ON phone_codes (phone, created_at);
+ALTER TABLE menus ADD COLUMN IF NOT EXISTS uploader_phone_id INTEGER REFERENCES phones(id);

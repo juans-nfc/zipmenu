@@ -110,6 +110,7 @@
         body: JSON.stringify({ menu, restaurant: r })
       });
       const out = await res.json().catch(() => ({}));
+      if (out.needVerify) { location.href = '/add?next=' + encodeURIComponent(location.pathname); return; }
       if (!res.ok) throw new Error(out.error || 'Publish failed.');
       location.href = out.url;
     } catch (err) { msg.textContent = err.message; msg.classList.add('err'); btn.disabled = false; }

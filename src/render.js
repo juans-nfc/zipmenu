@@ -101,13 +101,25 @@ function directory({ rows, filters, cities, cuisines, heading }) {
 }
 
 // ---------- Add a menu ----------
-function addPage({ restaurant }) {
+function addPage({ restaurant, phone, next = '' }) {
   const stateOpts = '<option value="">From menu</option>' + Object.entries(STATES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
-  return page({
-    title: 'Add a menu — ZipMenu',
-    body: `<section class="wrap narrow">
-  <h1>${restaurant ? `Update the menu for ${esc(restaurant.name)}` : 'Add a menu'}</h1>
-  <p class="muted">Take a photo of each page of the menu. Our AI reads it, then you check it before it goes live.</p>
+  const verify = `<form id="verifyForm" class="stack-form verify" data-next="${esc(next)}">
+    <h2>First, verify your mobile number</h2>
+    <p class="muted">To keep ZipMenu free of spam, everyone who adds a menu confirms a mobile number once. We never show it or share it.</p>
+    <div id="vStep1">
+      <label><span>Mobile number</span><input id="vPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(509) 555-0142" maxlength="20" required></label>
+      <button class="btn big" id="vSend" type="submit">Text me a code</button>
+      <p class="fine">We'll send one text with a 6-digit code. Message and data rates may apply. Reply STOP to opt out.</p>
+    </div>
+    <div id="vStep2" hidden>
+      <p>We texted a code to <b id="vMasked"></b>. <button type="button" class="link" id="vChange">Change number</button></p>
+      <label><span>6-digit code</span><input id="vCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="8" placeholder="123456"></label>
+      <button class="btn big" id="vCheck" type="button">Verify</button>
+      <p><button type="button" class="link" id="vResend">Send a new code</button></p>
+    </div>
+    <p id="vStatus" class="status" role="status"></p>
+  </form>`;
+  const upload = `<p class="verified">✓ Verified ${esc(phone?.masked || '')} · <button type="button" class="link" id="vForget">Use a different number</button></p>
   <form id="addForm" class="stack-form">
     ${restaurant ? `<input type="hidden" name="restaurant_id" value="${restaurant.id}">` : ''}
     <label class="drop" id="drop">
@@ -125,9 +137,15 @@ function addPage({ restaurant }) {
     <label class="check"><input type="checkbox" name="not_chain" required> This is a local restaurant, not a national chain</label>`}
     <button class="btn big" id="go">Read my menu</button>
     <p id="status" class="status" role="status"></p>
-  </form>
+  </form>`;
+  return page({
+    title: 'Add a menu — ZipMenu',
+    body: `<section class="wrap narrow">
+  <h1>${restaurant ? `Update the menu for ${esc(restaurant.name)}` : 'Add a menu'}</h1>
+  <p class="muted">Take a photo of each page of the menu. Our AI reads it, then you check it before it goes live.</p>
+  ${phone ? upload : verify}
 </section>`,
-    scripts: ['/static/add.js']
+    scripts: ['/static/add.js?v=2']
   });
 }
 
