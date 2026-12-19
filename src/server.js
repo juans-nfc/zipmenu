@@ -13,6 +13,8 @@ const R = require('./render');
 const geo = require('./geocode');
 const { publishDraft, PublishError } = require('./publish');
 const phone = require('./phone');
+const reviews = require('./reviews');
+const owner = require('./owner');
 const QR = require('qrcode');
 const SITE = process.env.PUBLIC_URL || 'https://zipmenu.com';
 
@@ -50,30 +52,34 @@ async function search(f, bbox, limit = 60) {
   const like = '%' + f.q.replace(/[%_\\]/g, '\\$&') + '%';
   const b = bbox || [null, null, null, null];
   const { rows } = await q(
-    `SELECT r.id, r.slug, r.name, r.city, r.city_slug, r.state, r.cuisine, r.claimed, r.lat, r.lng, m.published_at
-     FROM restaurants r JOIN menus m ON m.id = r.current_menu_id
+    `SELECT r.id, r.slug, r.name, r.city, r.city_slug, r.state, r.cuisine, r.claimed, r.lat, r.lng, r.updated_at,
+            m.published_at, rv.avg_rating, rv.review_count
+     FROM restaurants r LEFT JOIN menus m ON m.id = r.current_menu_id
+     LEFT JOIN LATERAL (SELECT round(avg(rating)::numeric, 1) avg_rating, count(*) review_count
+                        FROM reviews WHERE restaurant_id = r.id AND NOT hidden) rv ON true
      WHERE NOT r.is_hidden
        AND ($1 = '' OR r.name ILIKE $2 OR r.cuisine ILIKE $2 OR r.city ILIKE $2 OR m.data::text ILIKE $2)
        AND ($3 = '' OR r.state = $3)
        AND ($4 = '' OR r.city_slug = $4)
        AND ($5 = '' OR lower(r.cuisine) = $5)
        AND ($6::float8 IS NULL OR (r.lng BETWEEN $6 AND $8 AND r.lat BETWEEN $7 AND $9))
-     ORDER BY (lower(r.name) LIKE lower($1) || '%') DESC, m.published_at DESC LIMIT $10`,
+     ORDER BY (lower(r.name) LIKE lower($1) || '%') DESC, (m.id IS NOT NULL) DESC, m.published_at DESC NULLS LAST, r.name LIMIT $10`,
     [f.q, like, f.state, f.city, f.cuisine, b[0], b[1], b[2], b[3], limit]);
   return rows;
 }
 
 const toPoint = r => ({ id: r.id, name: r.name, cuisine: r.cuisine || '', city: r.city, state: r.state, url: restaurantUrl(r),
-  claimed: r.claimed, updated: r.published_at, lat: r.lat, lng: r.lng });
+  claimed: r.claimed, updated: r.published_at, hasMenu: !!r.published_at, lat: r.lat, lng: r.lng,
+  rating: r.avg_rating ? +r.avg_rating : null, reviews: +r.review_count || 0 });
 
 async function renderDirectory(req, res, fixed = {}) {
   const f = readFilters(req.query, fixed);
   const rows = await search(f, null, 200);
   const cities = (await q(
-    `SELECT DISTINCT city, city_slug, state FROM restaurants WHERE current_menu_id IS NOT NULL AND NOT is_hidden
+    `SELECT DISTINCT city, city_slug, state FROM restaurants WHERE NOT is_hidden
      AND ($1 = '' OR state = $1) ORDER BY city LIMIT 300`, [f.state])).rows;
   const cuisines = (await q(
-    `SELECT DISTINCT lower(cuisine) c FROM restaurants WHERE cuisine <> '' AND current_menu_id IS NOT NULL AND NOT is_hidden ORDER BY 1 LIMIT 100`)).rows.map(r => r.c);
+    `SELECT DISTINCT lower(cuisine) c FROM restaurants WHERE cuisine <> '' AND NOT is_hidden ORDER BY 1 LIMIT 100`)).rows.map(r => r.c);
   const heading = fixed.cityName ? `${fixed.cityName}, ${fixed.state.toUpperCase()}` : '';
   res.type('html').send(R.directory({ rows: rows.map(toPoint), filters: f, cities, cuisines, heading }));
 }
@@ -92,8 +98,11 @@ app.get('/', wrap((req, res) => renderDirectory(req, res)));
 app.get('/add', wrap(async (req, res) => {
   let restaurant = null;
   if (req.query.r) restaurant = (await q('SELECT * FROM restaurants WHERE id = $1', [+req.query.r || 0])).rows[0] || null;
-  const next = /^\/review\/[\w-]+$/.test(String(req.query.next || '')) ? req.query.next : '';
-  res.type('html').send(R.addPage({ restaurant, phone: await phone.currentPhone(req), next }));
+  const next = /^\/(review\/[\w-]+|claim\/\d+|owner\/\d+|[a-z]{2}\/[a-z0-9-]+\/[a-z0-9-]+)$/.test(String(req.query.next || '')) ? req.query.next : '';
+  const p = await phone.currentPhone(req);
+  if (restaurant?.menu_locked && restaurant.owner_phone_id !== p?.id)
+    return send(res, R.message({ title: 'Menu managed by the owner', text: 'The owner of this restaurant keeps its menu up to date, so new uploads are turned off.' }));
+  res.type('html').send(R.addPage({ restaurant, phone: p, next }));
 }));
 
 const upload = multer({
@@ -147,6 +156,7 @@ app.post('/api/extract', extractLimit, needPhone, (req, res, next) => {
   if (req.body.restaurant_id) {
     restaurant = (await q('SELECT * FROM restaurants WHERE id = $1', [+req.body.restaurant_id || 0])).rows[0];
     if (!restaurant) return res.status(400).json({ error: 'Restaurant not found.' });
+    if (restaurant.menu_locked && restaurant.owner_phone_id !== req.phone.id) return res.status(403).json({ error: 'The owner manages this menu, so new uploads are turned off.' });
   }
 
   let jpegs;
@@ -207,8 +217,9 @@ app.get('/review/:key', wrap(async (req, res) => {
 app.post('/api/review/:key/publish', express.json({ limit: '1mb' }), wrap(async (req, res) => {
   const p = await phone.currentPhone(req);
   if (!p) return res.status(401).json({ error: 'Verify your mobile number first.', needVerify: true });
-  const d = (await q('SELECT uploader_phone_id FROM menus WHERE draft_key = $1', [req.params.key])).rows[0];
+  const d = (await q(`SELECT m.uploader_phone_id, r.menu_locked, r.owner_phone_id FROM menus m LEFT JOIN restaurants r ON r.id = m.restaurant_id WHERE m.draft_key = $1`, [req.params.key])).rows[0];
   if (d?.uploader_phone_id && d.uploader_phone_id !== p.id) return res.status(403).json({ error: 'Only the person who uploaded this menu can publish it.' });
+  if (d?.menu_locked && d.owner_phone_id !== p.id) return res.status(403).json({ error: 'The owner manages this menu.' });
   try {
     const { url } = await publishDraft(req.params.key, req.body.menu, req.body.restaurant);
     res.json({ url });
@@ -218,10 +229,8 @@ app.post('/api/review/:key/publish', express.json({ limit: '1mb' }), wrap(async 
   }
 }));
 
-// ---------- Claim (next phase) ----------
-app.get('/claim/:id', wrap(async (req, res) => {
-  send(res, R.message({ title: 'Claiming is coming soon', text: 'Owners will be able to verify by phone, then edit the menu, pick a template and turn on text orders.' }));
-}));
+app.use(reviews.router);
+app.use(owner.router);
 
 // ---------- City and restaurant pages ----------
 app.get('/:state/:city', wrap(async (req, res, next) => {
@@ -234,7 +243,7 @@ app.get('/:state/:city', wrap(async (req, res, next) => {
 
 // ---------- QR codes and printable poster ----------
 async function findRestaurant(params) {
-  return (await q('SELECT * FROM restaurants WHERE state=$1 AND city_slug=$2 AND slug=$3 AND NOT is_hidden AND current_menu_id IS NOT NULL',
+  return (await q('SELECT * FROM restaurants WHERE state=$1 AND city_slug=$2 AND slug=$3 AND NOT is_hidden',
     [params.state.toLowerCase(), params.city.toLowerCase(), params.slug.toLowerCase()])).rows[0];
 }
 const qrOpts = { errorCorrectionLevel: 'M', margin: 2, color: { dark: '#17110e', light: '#ffffff' } };
@@ -257,12 +266,14 @@ app.get('/:state/:city/:slug/poster', wrap(async (req, res, next) => {
 app.get('/:state/:city/:slug', wrap(async (req, res, next) => {
   const r = (await q('SELECT * FROM restaurants WHERE state=$1 AND city_slug=$2 AND slug=$3 AND NOT is_hidden',
     [req.params.state.toLowerCase(), req.params.city.toLowerCase(), req.params.slug.toLowerCase()])).rows[0];
-  if (!r || !r.current_menu_id) return next();
-  const menu = (await q('SELECT * FROM menus WHERE id = $1', [r.current_menu_id])).rows[0];
+  if (!r) return next();
+  const menu = r.current_menu_id ? (await q('SELECT * FROM menus WHERE id = $1', [r.current_menu_id])).rows[0] : null;
+  const p = await phone.currentPhone(req);
+  const rv = await reviews.forRestaurant(r.id);
   const lang = req.query.lang === 'es' ? 'es' : 'en';
   const template = TEMPLATE_IDS.has(req.query.t) ? req.query.t : (TEMPLATE_IDS.has(r.template) ? r.template : 'classic');
   const qr = await QR.toString(SITE + restaurantUrl(r), { ...qrOpts, type: 'svg' });
-  res.type('html').send(R.menuPage({ r, menu, lang, template, qr }));
+  res.type('html').send(R.menuPage({ r, menu, lang, template, qr, reviews: rv, me: p ? { id: p.id, isOwner: r.owner_phone_id === p.id } : null }));
 }));
 
 app.get('/healthz', (req, res) => res.send('ok'));
@@ -274,5 +285,6 @@ app.use((err, req, res, next) => {
   send(res, R.message({ title: 'Something went wrong', text: 'Please try again.', status: 500 }));
 });
 
-migrate().then(() => { app.listen(PORT, () => console.log(`ZipMenu on :${PORT}`)); geo.backfill().catch(e => console.warn('geocode backfill:', e.message)); })
+migrate().then(() => { app.listen(PORT, () => console.log(`ZipMenu on :${PORT}`)); geo.backfill().catch(e => console.warn('geocode backfill:', e.message));
+  setInterval(() => geo.backfill().catch(() => {}), 10 * 60 * 1000); })
   .catch(e => { console.error('Startup failed:', e); process.exit(1); });

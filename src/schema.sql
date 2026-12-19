@@ -75,3 +75,28 @@ CREATE TABLE IF NOT EXISTS phone_codes (
 );
 CREATE INDEX IF NOT EXISTS phone_codes_phone_idx ON phone_codes (phone, created_at);
 ALTER TABLE menus ADD COLUMN IF NOT EXISTS uploader_phone_id INTEGER REFERENCES phones(id);
+
+-- Owners: claimed by proving access to the restaurant's public phone
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS owner_phone_id INTEGER REFERENCES phones(id);
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ;
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS menu_locked BOOLEAN NOT NULL DEFAULT FALSE;   -- only the owner can change the menu
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS phone_set_by INTEGER;                          -- which verified phone last set the listing's phone (anti-hijack)
+ALTER TABLE phone_codes ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT 'login';         -- login | claim:<restaurant id>
+ALTER TABLE phone_codes ADD COLUMN IF NOT EXISTS requested_by INTEGER;                          -- phone id that asked for a claim code
+
+-- Reviews: one per verified phone per restaurant
+CREATE TABLE IF NOT EXISTS reviews (
+  id            SERIAL PRIMARY KEY,
+  restaurant_id INTEGER NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  phone_id      INTEGER NOT NULL REFERENCES phones(id),
+  rating        SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  body          TEXT NOT NULL DEFAULT '',
+  display_name  TEXT NOT NULL,
+  owner_reply   TEXT,
+  replied_at    TIMESTAMPTZ,
+  hidden        BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (restaurant_id, phone_id)
+);
+CREATE INDEX IF NOT EXISTS reviews_restaurant_idx ON reviews (restaurant_id, hidden, created_at DESC);

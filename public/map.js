@@ -63,7 +63,7 @@
     const pts = rows.filter(r => r.lat != null);
     for (const r of pts) {
       const m = L.marker([r.lat, r.lng], { icon, title: r.name, riseOnHover: true })
-        .bindPopup(`<b>${esc(r.name)}</b><br><span>${esc([r.cuisine, r.city + ', ' + r.state.toUpperCase()].filter(Boolean).join(' · '))}</span><br><a href="${esc(r.url)}">View menu →</a>`);
+        .bindPopup(`<b>${esc(r.name)}</b>${r.rating ? ` <span class="rt">★ ${r.rating}</span>` : ''}<br><span>${esc([r.cuisine, r.city + ', ' + r.state.toUpperCase()].filter(Boolean).join(' · '))}</span><br><a href="${esc(r.url)}">${r.hasMenu ? 'View menu →' : 'No menu yet · add it →'}</a>`);
       m.on('click', () => hot(r.id, true));
       m.addTo(layer); markers.set(String(r.id), m);
     }
@@ -91,7 +91,7 @@
       <span class="mono" style="--h:${hue(r.cuisine || r.name)}">${esc((r.name.match(/[A-Za-z0-9]/) || ['?'])[0].toUpperCase())}</span>
       <span class="card-txt"><b>${esc(r.name)}</b>
         <span>${esc([r.cuisine, r.city + ', ' + r.state.toUpperCase()].filter(Boolean).join(' · '))}</span>
-        <small>${r.claimed ? '<i class="ok">✓ Owner verified</i> · ' : ''}Updated ${fmt(r.updated)}</small></span></a>`).join('')
+        <small>${r.rating ? `<i class="rt">★ ${r.rating}</i> (${r.reviews}) · ` : ''}${r.claimed ? '<i class="ok">✓ Owner</i> · ' : ''}${r.hasMenu ? 'Updated ' + fmt(r.updated) : '<i class="need">Menu needed</i>'}</small></span></a>`).join('')
       : '<div class="empty"><p>No menus in this area yet.</p><a class="btn" href="/add">Add the first one</a></div>';
     $('count').textContent = `${rows.length}${rows.length === 300 ? '+' : ''} restaurant${rows.length === 1 ? '' : 's'} in this area`;
   }

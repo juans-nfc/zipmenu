@@ -52,10 +52,11 @@ const message = code => `Your ZipMenu code is ${code}. It expires in ${CODE_MINU
 const providers = {
   // We make and check the code ourselves
   log: {
-    async send(phone, code) { console.log(`[verify] code for ${mask(phone)}: ${code}`); }
+    async send(phone, code, channel = 'sms') { console.log(`[verify] ${channel} code for ${mask(phone)}: ${code}`); }
   },
   textbee: {
-    async send(phone, code) {
+    async send(phone, code, channel = 'sms') {
+      if (channel === 'call') throw new Error('textbee can only send texts, not calls');
       await post(`https://api.textbee.dev/api/v1/gateway/devices/${process.env.TEXTBEE_DEVICE_ID}/send-sms`, {
         headers: { 'x-api-key': process.env.TEXTBEE_API_KEY }, json: { recipients: [phone], message: message(code) }
       });
@@ -64,9 +65,9 @@ const providers = {
   // The provider makes and checks the code
   twilio: {
     hosted: true,
-    async start(phone) {
+    async start(phone, channel = 'sms') {
       await post(`https://verify.twilio.com/v2/Services/${process.env.TWILIO_VERIFY_SID}/Verifications`, {
-        auth: `${process.env.TWILIO_ACCOUNT_SID}:${process.env.TWILIO_AUTH_TOKEN}`, form: { To: phone, Channel: 'sms' }
+        auth: `${process.env.TWILIO_ACCOUNT_SID}:${process.env.TWILIO_AUTH_TOKEN}`, form: { To: phone, Channel: channel === 'call' ? 'call' : 'sms' }
       });
     },
     async check(phone, code) {
@@ -78,8 +79,8 @@ const providers = {
   },
   telnyx: {
     hosted: true,
-    async start(phone) {
-      await post('https://api.telnyx.com/v2/verifications/sms', {
+    async start(phone, channel = 'sms') {
+      await post(`https://api.telnyx.com/v2/verifications/${channel === 'call' ? 'call' : 'sms'}`, {
         headers: { Authorization: `Bearer ${process.env.TELNYX_API_KEY}` },
         json: { phone_number: phone, verify_profile_id: process.env.TELNYX_VERIFY_PROFILE_ID }
       });
@@ -129,7 +130,7 @@ async function checkVerification(input, code) {
   const phone = normalize(input);
   code = String(code || '').replace(/\D/g, '');
   if (!phone || code.length < 4) throw new VerifyError(400, 'Enter the code from the text.');
-  const row = (await q(`SELECT * FROM phone_codes WHERE phone = $1 AND used_at IS NULL AND expires_at > now()
+  const row = (await q(`SELECT * FROM phone_codes WHERE phone = $1 AND purpose = 'login' AND used_at IS NULL AND expires_at > now()
                         ORDER BY created_at DESC LIMIT 1`, [phone])).rows[0];
   if (!row) throw new VerifyError(400, 'That code expired. Send a new one.');
   if (row.attempts >= MAX_ATTEMPTS) throw new VerifyError(429, 'Too many wrong tries. Send a new code.');
@@ -144,6 +145,49 @@ async function checkVerification(input, code) {
                       ON CONFLICT (e164) DO UPDATE SET verified_at = now() RETURNING *`, [phone])).rows[0];
   if (p.blocked) throw new VerifyError(403, 'This number can’t add menus.');
   return p;
+}
+
+// ---------- restaurant claim: code goes to the restaurant's PUBLIC phone, by call or text ----------
+async function startClaim(listingPhone, channel, requesterId, restaurantId, ip) {
+  const phone = normalize(listingPhone);
+  if (!phone) throw new VerifyError(400, 'This listing has no valid US phone number to verify with.');
+  channel = channel === 'call' ? 'call' : 'sms';
+  const purpose = 'claim:' + restaurantId;
+  const recent = (await q(`SELECT count(*) FILTER (WHERE purpose = $1) AS by_restaurant, count(*) FILTER (WHERE requested_by = $2 AND purpose LIKE 'claim:%') AS by_requester
+                           FROM phone_codes WHERE created_at > now() - interval '1 day'`, [purpose, requesterId])).rows[0];
+  if (+recent.by_restaurant >= 4) throw new VerifyError(429, 'Too many tries for this restaurant today. Try again tomorrow.');
+  if (+recent.by_requester >= 6) throw new VerifyError(429, 'Too many claim tries today. Try again tomorrow.');
+  let codeHash = null;
+  try {
+    if (provider.hosted) await provider.start(phone, channel);
+    else {
+      const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
+      codeHash = hash(phone + ':' + code);
+      await provider.send(phone, code, channel);
+    }
+  } catch (e) {
+    console.error('Claim code send failed:', e.message);
+    throw new VerifyError(502, channel === 'call' ? 'We couldn’t place the call. Try a text instead, or try again shortly.' : 'We couldn’t send the text. Try a call instead, or try again shortly.');
+  }
+  await q(`INSERT INTO phone_codes (phone, code_hash, ip, purpose, requested_by, expires_at) VALUES ($1,$2,$3,$4,$5, now() + interval '${CODE_MINUTES} minutes')`,
+    [phone, codeHash, ip, purpose, requesterId]);
+  return { phone: mask(phone), channel };
+}
+
+async function checkClaim(listingPhone, code, requesterId, restaurantId) {
+  const phone = normalize(listingPhone);
+  code = String(code || '').replace(/\D/g, '');
+  if (!phone || code.length < 4) throw new VerifyError(400, 'Enter the code.');
+  const row = (await q(`SELECT * FROM phone_codes WHERE phone = $1 AND purpose = $2 AND requested_by = $3 AND used_at IS NULL AND expires_at > now()
+                        ORDER BY created_at DESC LIMIT 1`, [phone, 'claim:' + restaurantId, requesterId])).rows[0];
+  if (!row) throw new VerifyError(400, 'That code expired. Request a new one.');
+  if (row.attempts >= MAX_ATTEMPTS) throw new VerifyError(429, 'Too many wrong tries. Request a new code.');
+  await q('UPDATE phone_codes SET attempts = attempts + 1 WHERE id = $1', [row.id]);
+  const ok = provider.hosted ? await provider.check(phone, code)
+    : crypto.timingSafeEqual(Buffer.from(row.code_hash || ''), Buffer.from(hash(phone + ':' + code)));
+  if (!ok) throw new VerifyError(400, 'That code isn’t right.');
+  await q('UPDATE phone_codes SET used_at = now() WHERE id = $1', [row.id]);
+  return true;
 }
 
 // ---------- cookie: "<phoneId>.<expires>.<hmac>" ----------
@@ -181,4 +225,4 @@ async function checkUploadQuota(phoneId) {
   if (n >= UPLOADS_PER_PHONE_DAY) throw new VerifyError(429, `Daily limit reached (${UPLOADS_PER_PHONE_DAY} uploads). Try again tomorrow.`);
 }
 
-module.exports = { startVerification, checkVerification, setCookie, clearCookie, currentPhone, checkUploadQuota, normalize, VerifyError, PROVIDER };
+module.exports = { startVerification, checkVerification, startClaim, checkClaim, mask, setCookie, clearCookie, currentPhone, checkUploadQuota, normalize, VerifyError, PROVIDER };

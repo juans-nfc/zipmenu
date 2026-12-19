@@ -78,6 +78,24 @@ docker compose exec db psql -U zipmenu -c "update phones set blocked = true wher
 docker compose exec db psql -U zipmenu -c "update restaurants set is_hidden = true where current_menu_id in (select m.id from menus m join phones p on p.id = m.uploader_phone_id where p.e164 = '+15095550142');"
 ```
 
+## Restaurant listings, owners and reviews
+
+- **Listings without a menu** show in the directory and on the map as “Menu needed”, with an *Add this menu* button. The importer lists any row without a website (or whose menu couldn't be read).
+- **Claiming** (`/claim/<id>`): a phone-verified person gets a 6-digit code **called or texted to the restaurant's public phone number** on the listing. Anti-hijack: a person can't claim with a phone number they added to the listing themselves; failures point to `ADMIN_EMAIL`. With Twilio, turn on the **Voice** channel in the Verify service so calls work (landlines).
+- **Owner tools** (`/owner/<id>`): edit menu (opens the editor), upload new photos, template, text orders (+ receiving number), lock menu (diners can't upload new versions), details, give up ownership. Owners reply to reviews on the restaurant page.
+- **Reviews**: 1–5 stars + comment, verified phone required, one per phone per restaurant (editable/deletable), 5/day per phone, owners can't review their own place. Shown with averages on cards, map popups and as schema.org `AggregateRating`.
+
+Admin SQL:
+
+```bash
+# hide a review
+docker compose exec db psql -U zipmenu -c "update reviews set hidden = true where id = 123;"
+# see claims
+docker compose exec db psql -U zipmenu -c "select id, name, claimed_at from restaurants where claimed order by claimed_at desc;"
+# undo a claim
+docker compose exec db psql -U zipmenu -c "update restaurants set claimed = false, owner_phone_id = null, menu_locked = false where id = 123;"
+```
+
 ## Import menus from restaurant websites
 
 `src/import.js` reads a CSV of restaurants (`name,city,state,zip,address,phone,website,menu_url,cuisine`), finds each menu on the

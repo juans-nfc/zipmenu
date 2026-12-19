@@ -3,6 +3,8 @@ const { STATES, TEMPLATES, esc, money, tr, restaurantUrl } = require('./util');
 
 const FONTS = 'https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Source+Sans+3:wght@400;600;700&family=Alfa+Slab+One&family=Caveat:wght@600;700&family=Manrope:wght@500;700;800&display=swap';
 const SITE = process.env.PUBLIC_URL || 'https://zipmenu.com';
+// Changes on every deploy/restart, so browsers fetch fresh CSS/JS after an update
+const V = Date.now().toString(36);
 const jsonForScript = o => JSON.stringify(o).replace(/</g, '\\u003c');
 
 const PIN = `<svg class="pin" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 45s15-14.5 15-26a15 15 0 0 0-30 0c0 11.5 15 26 15 26z" fill="#e8461e"/><path d="M17.5 12.5h13l-13 13h13" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -24,7 +26,7 @@ ${desc ? `<meta property="og:description" content="${esc(desc)}">` : ''}<meta pr
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="${FONTS}">
-<link rel="stylesheet" href="/static/site.css?v=3">
+<link rel="stylesheet" href="/static/site.css?v=${V}">
 ${head}
 </head>
 <body class="${bodyClass}">
@@ -35,7 +37,7 @@ ${body}
   <div>${LOGO}<p>Free menus for small, local restaurants. Uploaded by diners and owners — prices may change.</p></div>
   <nav><a href="/">Directory</a><a href="/add">Add a menu</a><a href="/claim/0">For restaurant owners</a></nav>
 </div></footer>
-${scripts.map(s => `<script src="${s}" defer></script>`).join('')}
+${scripts.map(s => `<script src="${s}${s.includes('?') ? '' : '?v=' + V}" defer></script>`).join('')}
 </body>
 </html>`;
 }
@@ -48,7 +50,7 @@ function card(r) {
     <span class="mono" style="--h:${hue(r.cuisine || r.name)}">${esc((r.name.match(/[A-Za-z0-9]/) || ['?'])[0].toUpperCase())}</span>
     <span class="card-txt"><b>${esc(r.name)}</b>
       <span>${esc([r.cuisine, `${r.city}, ${r.state.toUpperCase()}`].filter(Boolean).join(' · '))}</span>
-      <small>${r.claimed ? '<i class="ok">✓ Owner verified</i> · ' : ''}Updated ${fmtDate(r.updated)}</small></span>
+      <small>${r.rating ? `<i class="rt">★ ${r.rating}</i> (${r.reviews}) · ` : ''}${r.claimed ? '<i class="ok">✓ Owner</i> · ' : ''}${r.hasMenu ? `Updated ${fmtDate(r.updated)}` : '<i class="need">Menu needed</i>'}</small></span>
   </a>`;
 }
 const hue = s => [...String(s).toLowerCase()].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
@@ -96,7 +98,7 @@ function directory({ rows, filters, cities, cuisines, heading }) {
   </div>
 </section>
 <script id="points" type="application/json">${jsonForScript({ rows: points, filters: f, cartoKey: process.env.CARTO_KEY || '' })}</script>`,
-    scripts: ['/static/map.js?v=2']
+    scripts: ['/static/map.js?v=${V}']
   });
 }
 
@@ -141,11 +143,12 @@ function addPage({ restaurant, phone, next = '' }) {
   return page({
     title: 'Add a menu — ZipMenu',
     body: `<section class="wrap narrow">
+  ${next && !phone ? `<h1>Verify your mobile number</h1><p class="muted">Reviews, publishing and claiming a restaurant need a verified number. It takes a minute and you stay verified for 30 days.</p>${verify}` : `
   <h1>${restaurant ? `Update the menu for ${esc(restaurant.name)}` : 'Add a menu'}</h1>
   <p class="muted">Take a photo of each page of the menu. Our AI reads it, then you check it before it goes live.</p>
-  ${phone ? upload : verify}
+  ${phone ? upload : verify}`}
 </section>`,
-    scripts: ['/static/add.js?v=2']
+    scripts: ['/static/add.js?v=${V}']
   });
 }
 
@@ -180,20 +183,20 @@ function reviewPage({ draft, restaurant }) {
 }
 
 // ---------- Public menu page ----------
-function menuPage({ r, menu, lang, template, qr = '' }) {
+function menuPage({ r, menu, lang, template, qr = '', reviews = { rows: [], count: 0, avg: null }, me = null }) {
   const L = {
-    en: { spicy: 'Spicy', veg: 'Vegetarian', vegan: 'Vegan', gf: 'Gluten-free', new: 'New', popular: 'Popular', switch: 'Español', verified: 'Menu verified by owner', diner: 'Menu added by a diner', updated: 'Updated', claim: 'Own this restaurant? Claim it', update: 'Upload a newer menu', prices: 'Prices may have changed — confirm with the restaurant.', share: 'Share', shareTitle: 'Share this menu', scanPhone: 'Scan to open on your phone', scanNear: 'Show this to someone nearby — they scan it with their camera', copy: 'Copy link', copied: 'Link copied', dlqr: 'Download QR', poster: 'Print a QR poster', close: 'Close', visit: 'Visit', web_src: 'Menu from the restaurant’s website:', directions: 'Directions', phone: 'Phone', call: 'Call', hours: 'Hours', web: 'Website' },
-    es: { share: 'Compartir', shareTitle: 'Compartir este menú', scanPhone: 'Escanee para abrirlo en su teléfono', scanNear: 'Muéstrelo a alguien cerca: lo escanea con su cámara', copy: 'Copiar enlace', copied: 'Enlace copiado', dlqr: 'Descargar QR', poster: 'Imprimir póster QR', close: 'Cerrar', visit: 'Visítenos', web_src: 'Menú del sitio web del restaurante:', directions: 'Cómo llegar', phone: 'Teléfono', call: 'Llamar', hours: 'Horario', web: 'Sitio web', spicy: 'Picante', veg: 'Vegetariano', vegan: 'Vegano', gf: 'Sin gluten', new: 'Nuevo', popular: 'Popular', switch: 'English', verified: 'Menú verificado por el dueño', diner: 'Menú agregado por un cliente', updated: 'Actualizado', claim: '¿Es su restaurante? Reclámelo', update: 'Subir un menú más reciente', prices: 'Los precios pueden cambiar — confirme con el restaurante.' }
+    en: { spicy: 'Spicy', veg: 'Vegetarian', vegan: 'Vegan', gf: 'Gluten-free', new: 'New', popular: 'Popular', switch: 'Español', verified: 'Menu verified by owner', diner: 'Menu added by a diner', updated: 'Updated', claim: 'Own this restaurant? Claim it', update: 'Upload a newer menu', prices: 'Prices may have changed — confirm with the restaurant.', share: 'Share', shareTitle: 'Share this menu', scanPhone: 'Scan to open on your phone', scanNear: 'Show this to someone nearby — they scan it with their camera', copy: 'Copy link', copied: 'Link copied', dlqr: 'Download QR', poster: 'Print a QR poster', close: 'Close', noMenu: 'No menu here yet', noMenuText: 'Be the first to add it — snap a photo of the menu and it’s online in a minute.', addMenu: 'Add this menu', reviewsTitle: 'Reviews', write: 'Write a review', edit: 'Edit your review', yourName: 'Name to show', yourReview: 'What did you order? How was it?', post: 'Post review', del: 'Delete my review', verifiedPhone: 'Verified phone', ownerReply: 'Reply from the owner', reply: 'Reply', saveReply: 'Save reply', noReviews: 'No reviews yet.', verifyToReview: 'Verify your phone to write a review', ownerBar: 'You manage this restaurant.', manage: 'Owner tools', ownerNoReview: 'Owners can reply to reviews below.', rateLabel: 'Your rating', visit: 'Visit', web_src: 'Menu from the restaurant’s website:', directions: 'Directions', phone: 'Phone', call: 'Call', hours: 'Hours', web: 'Website' },
+    es: { noMenu: 'Todavía no hay menú', noMenuText: 'Sea el primero en agregarlo: tome una foto del menú y estará en línea en un minuto.', addMenu: 'Agregar este menú', reviewsTitle: 'Reseñas', write: 'Escribir una reseña', edit: 'Editar su reseña', yourName: 'Nombre a mostrar', yourReview: '¿Qué pidió? ¿Cómo estuvo?', post: 'Publicar reseña', del: 'Borrar mi reseña', verifiedPhone: 'Teléfono verificado', ownerReply: 'Respuesta del dueño', reply: 'Responder', saveReply: 'Guardar respuesta', noReviews: 'Todavía no hay reseñas.', verifyToReview: 'Verifique su teléfono para escribir una reseña', ownerBar: 'Usted administra este restaurante.', manage: 'Herramientas del dueño', ownerNoReview: 'Los dueños pueden responder a las reseñas abajo.', rateLabel: 'Su calificación', share: 'Compartir', shareTitle: 'Compartir este menú', scanPhone: 'Escanee para abrirlo en su teléfono', scanNear: 'Muéstrelo a alguien cerca: lo escanea con su cámara', copy: 'Copiar enlace', copied: 'Enlace copiado', dlqr: 'Descargar QR', poster: 'Imprimir póster QR', close: 'Cerrar', visit: 'Visítenos', web_src: 'Menú del sitio web del restaurante:', directions: 'Cómo llegar', phone: 'Teléfono', call: 'Llamar', hours: 'Horario', web: 'Sitio web', spicy: 'Picante', veg: 'Vegetariano', vegan: 'Vegano', gf: 'Sin gluten', new: 'Nuevo', popular: 'Popular', switch: 'English', verified: 'Menú verificado por el dueño', diner: 'Menú agregado por un cliente', updated: 'Actualizado', claim: '¿Es su restaurante? Reclámelo', update: 'Subir un menú más reciente', prices: 'Los precios pueden cambiar — confirme con el restaurante.' }
   }[lang];
   const url = restaurantUrl(r);
   const other = lang === 'es' ? 'en' : 'es';
-  const updated = new Date(menu.published_at).toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const updated = menu && new Date(menu.published_at).toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const orders = r.text_orders && r.sms_number;
   const tel = r.phone ? 'tel:' + r.phone.replace(/[^\d+]/g, '') : '';
   const street = r.address || '';
   const cityLine = `${r.city}, ${r.state.toUpperCase()}${r.zip ? ' ' + r.zip : ''}`;
 
-  const sections = (menu.data.sections || []).map(s => `<section class="sec"><h3>${esc(tr(s.name, lang))}</h3>
+  const sections = !menu ? '' : (menu.data.sections || []).map(s => `<section class="sec"><h3>${esc(tr(s.name, lang))}</h3>
     ${tr(s.note, lang) ? `<p class="snote">${esc(tr(s.note, lang))}</p>` : ''}
     <div class="list">${(s.items || []).map(it => {
       const price = it.price_text || money(it.price);
@@ -211,7 +214,8 @@ function menuPage({ r, menu, lang, template, qr = '' }) {
     servesCuisine: r.cuisine || undefined, telephone: r.phone || undefined,
     address: { '@type': 'PostalAddress', streetAddress: r.address || undefined, addressLocality: r.city, addressRegion: r.state.toUpperCase(), postalCode: r.zip || undefined, addressCountry: 'US' },
     sameAs: r.website ? 'https://' + r.website : undefined,
-    hasMenu: { '@type': 'Menu', inLanguage: lang, hasMenuSection: (menu.data.sections || []).map(s => ({
+    aggregateRating: reviews.count ? { '@type': 'AggregateRating', ratingValue: reviews.avg, reviewCount: reviews.count, bestRating: 5, worstRating: 1 } : undefined,
+    hasMenu: !menu ? undefined : { '@type': 'Menu', inLanguage: lang, hasMenuSection: (menu.data.sections || []).map(s => ({
       '@type': 'MenuSection', name: tr(s.name, lang),
       hasMenuItem: (s.items || []).map(it => ({ '@type': 'MenuItem', name: tr(it.name, lang), description: tr(it.desc, lang) || undefined,
         offers: it.price != null ? { '@type': 'Offer', price: it.price, priceCurrency: 'USD' } : undefined }))
@@ -219,22 +223,23 @@ function menuPage({ r, menu, lang, template, qr = '' }) {
   };
 
   return page({
-    title: `${r.name} menu — ${r.city}, ${r.state.toUpperCase()} | ZipMenu`,
-    desc: `${r.name} menu with prices${r.cuisine ? ` · ${r.cuisine}` : ''} · ${r.city}, ${r.state.toUpperCase()}.`,
+    title: `${r.name} ${menu ? 'menu' : ''} — ${r.city}, ${r.state.toUpperCase()} | ZipMenu`,
+    desc: `${r.name}${menu ? ' menu with prices' : ''}${r.cuisine ? ` · ${r.cuisine}` : ''} · ${r.city}, ${r.state.toUpperCase()}${reviews.count ? ` · ${reviews.avg}★ from ${reviews.count} review${reviews.count === 1 ? '' : 's'}` : ''}.`,
     lang,
     canonical: url + (lang === 'es' ? '?lang=es' : ''),
-    head: `<link rel="stylesheet" href="/static/templates.css">
+    head: `<link rel="stylesheet" href="/static/templates.css?v=${V}">
 <link rel="alternate" hreflang="en" href="${esc(SITE + url)}"><link rel="alternate" hreflang="es" href="${esc(SITE + url)}?lang=es">
 <script type="application/ld+json">${jsonForScript(ld)}</script>`,
     body: `<main class="stage">
   <p class="crumbs"><a href="/?state=${r.state}">${esc(STATES[r.state] || r.state.toUpperCase())}</a> › <a href="/${r.state}/${r.city_slug}">${esc(r.city)}</a> › <a href="?lang=${other}${template !== r.template ? '&t=' + template : ''}" hreflang="${other}">${L.switch}</a>
     <button type="button" class="qr-btn" id="qrOpen" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM18 18h3v3h-3zM18 14h3v2M14 18h2v3" fill="none" stroke="currentColor" stroke-width="2"/></svg>${L.share}</button></p>
+  ${me?.isOwner ? `<div class="owner-bar"><span>✓ ${L.ownerBar}</span><a class="btn" href="/owner/${r.id}">${L.manage}</a></div>` : ''}
   <article class="menu t-${esc(template)}" ${orders ? `data-sms="${esc(r.sms_number)}" data-phone="${esc(r.phone || r.sms_number)}" data-lang="${lang}"` : ''}>
     <header class="m-head"><h2>${esc(r.name)}</h2>
       ${tr(r.tagline, lang) ? `<p class="m-tag">${esc(tr(r.tagline, lang))}</p>` : ''}
       <div class="m-info">${r.address ? `<span>${esc(r.address)}</span>` : `<span>${esc(r.city)}, ${esc(r.state.toUpperCase())}</span>`}${r.phone ? `<a href="${tel}">${esc(r.phone)}</a>` : ''}</div>
     </header>
-    <div class="m-body">${sections}</div>
+    <div class="m-body">${menu ? sections : `<div class="no-menu"><h3>${L.noMenu}</h3><p>${L.noMenuText}</p><a class="btn" href="/add?r=${r.id}">${L.addMenu}</a></div>`}</div>
     <section class="m-contact" aria-label="${L.visit}">
       <h3>${L.visit}</h3>
       <div class="mc-grid">
@@ -245,9 +250,10 @@ function menuPage({ r, menu, lang, template, qr = '' }) {
         ${r.website ? `<div><b>${L.web}</b><a href="https://${esc(r.website)}" rel="noopener nofollow">${esc(r.website)}</a></div>` : ''}
       </div>
     </section>
-    <footer class="m-foot">${r.claimed ? '✓ ' + L.verified : menu.source === 'web' && menu.source_url ? `${L.web_src} <a href="${esc(menu.source_url)}" rel="nofollow noopener">${esc(new URL(menu.source_url).hostname.replace(/^www\./, ''))}</a>` : L.diner} · ${L.updated} ${esc(updated)}<br>${L.prices}</footer>
+    ${!menu ? '' : `<footer class="m-foot">${r.claimed ? '✓ ' + L.verified : menu.source === 'web' && menu.source_url ? `${L.web_src} <a href="${esc(menu.source_url)}" rel="nofollow noopener">${esc(new URL(menu.source_url).hostname.replace(/^www\./, ''))}</a>` : L.diner} · ${L.updated} ${esc(updated)}<br>${L.prices}</footer>`}
   </article>
-  <p class="after"><a href="/add?r=${r.id}">${L.update}</a>${r.claimed ? '' : ` · <a href="/claim/${r.id}">${L.claim}</a>`}</p>
+  <p class="after">${menu && (!r.menu_locked || me?.isOwner) ? `<a href="/add?r=${r.id}">${L.update}</a>` : ''}${r.claimed ? '' : `${menu ? ' · ' : ''}<a href="/claim/${r.id}">${L.claim}</a>`}</p>
+  ${reviewsBlock({ r, reviews, me, L, lang, url })}
   <aside class="share" aria-label="${L.shareTitle}" data-url="${esc(SITE + url)}" data-title="${esc(r.name)}" data-copied="${L.copied}">
     <h3>${L.shareTitle}</h3>
     <button type="button" class="qr-box" id="qrBig" aria-label="${L.shareTitle}">${qr}</button>
@@ -265,8 +271,37 @@ function menuPage({ r, menu, lang, template, qr = '' }) {
   <button type="button" class="btn" id="qrClose">${L.close}</button></div>
 </div>
 ${orders ? `<div class="cart" id="cart"><div class="cart-in"><div class="cart-sum" id="sum"></div><div class="cart-act"><button id="clear" type="button">✕</button><a id="text" href="#">Text order</a></div></div></div>` : ''}`,
-    scripts: ['/static/share.js?v=1', ...(orders ? ['/static/order.js'] : [])]
+    scripts: ['/static/share.js?v=${V}', '/static/reviews.js?v=${V}', ...(orders ? ['/static/order.js'] : [])]
   });
+}
+
+const stars = n => `<span class="stars" aria-label="${n} of 5 stars">${'★'.repeat(Math.round(n))}<span class="off">${'★'.repeat(5 - Math.round(n))}</span></span>`;
+
+function reviewsBlock({ r, reviews, me, L, lang, url }) {
+  const mine = me && reviews.rows.find(x => x.phone_id === me.id);
+  const fmt = d => new Date(d).toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const form = !me ? `<p><a class="chip" href="/add?next=${encodeURIComponent(url)}">${L.verifyToReview}</a></p>`
+    : me.isOwner ? `<p class="muted">${L.ownerNoReview}</p>`
+    : `<form class="rv-form" id="rvForm">
+        <h3>${mine ? L.edit : L.write}</h3>
+        <fieldset class="star-pick"><legend>${L.rateLabel}</legend><div class="star-row">
+          ${[5, 4, 3, 2, 1].map(n => `<input type="radio" name="rating" id="st${n}" value="${n}"${mine?.rating === n ? ' checked' : ''}><label for="st${n}" title="${n}">★</label>`).join('')}
+        </div></fieldset>
+        <label><span>${L.yourName}</span><input name="name" maxlength="40" required value="${esc(mine?.display_name || '')}" placeholder="Maria G."></label>
+        <label><span>${L.yourReview}</span><textarea name="body" maxlength="1500" rows="3">${esc(mine?.body || '')}</textarea></label>
+        <div class="rv-act"><button class="btn">${L.post}</button>${mine ? `<button type="button" class="link" id="rvDelete">${L.del}</button>` : ''}<span class="status" id="rvStatus" role="status"></span></div>
+      </form>`;
+  const list = reviews.rows.map(x => `<article class="rv">
+      <header>${stars(x.rating)} <b>${esc(x.display_name)}</b> <span class="ok">✓ ${L.verifiedPhone}</span> <time>${fmt(x.created_at)}</time></header>
+      ${x.body ? `<p>${esc(x.body)}</p>` : ''}
+      ${x.owner_reply ? `<div class="rv-reply"><b>${L.ownerReply}</b><p>${esc(x.owner_reply)}</p></div>` : ''}
+      ${me?.isOwner ? `<form class="rv-replyform" data-rid="${x.id}"><textarea maxlength="1000" rows="2" placeholder="${L.reply}…">${esc(x.owner_reply || '')}</textarea><button class="chip">${L.saveReply}</button></form>` : ''}
+    </article>`).join('');
+  return `<section class="reviews" id="reviews" data-rid="${r.id}">
+    <h2>${L.reviewsTitle} ${reviews.count ? `<span class="rv-sum">${stars(reviews.avg)} ${reviews.avg} · ${reviews.count}</span>` : ''}</h2>
+    ${form}
+    ${list || `<p class="muted">${L.noReviews}</p>`}
+  </section>`;
 }
 
 function posterPage({ r, svg, url }) {
@@ -298,8 +333,83 @@ h1{font:800 44px/1.05 Manrope,sans-serif;letter-spacing:-1px;margin:0 0 6px}
 </div></body></html>`;
 }
 
+// ---------- Claim ----------
+function claimPage({ r, maskedPhone, blocked, admin }) {
+  return page({
+    title: `Claim ${r.name} — ZipMenu`,
+    body: `<section class="wrap narrow">
+  <h1>Claim ${esc(r.name)}</h1>
+  <p class="muted">Owners can edit the menu, pick a look, turn on text orders, reply to reviews and lock the menu so only they can change it. Free.</p>
+  ${blocked ? `<div class="panel warn"><p>${esc(blocked)}</p><p>If this is your restaurant, email <b>${esc(admin)}</b> from the restaurant's email or website contact and we'll verify you another way.</p></div>` : `
+  <form class="stack-form" id="claimForm" data-id="${r.id}">
+    <h2>Prove it's yours</h2>
+    <p>We'll send a 6-digit code to the restaurant's public phone number <b>${esc(maskedPhone)}</b>, the one listed for ${esc(r.name)}. Have someone at the restaurant read it to you.</p>
+    <div id="cStep1" class="claim-choice">
+      <button class="btn big" type="button" data-ch="call">📞 Call the restaurant with a code</button>
+      <button class="ghost" type="button" data-ch="sms">Text the code instead (mobile numbers only)</button>
+    </div>
+    <div id="cStep2" hidden>
+      <label><span>Code</span><input id="cCode" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456"></label>
+      <button class="btn big" type="button" id="cCheck">Verify and claim</button>
+      <p><button type="button" class="link" id="cAgain">Send another code</button></p>
+    </div>
+    <p id="cStatus" class="status" role="status"></p>
+    <p class="fine">The number can't be changed on this page. If it's wrong, upload a newer menu that shows the right number, or email ${esc(admin)}.</p>
+  </form>`}
+</section>`,
+    scripts: ['/static/owner.js?v=${V}']
+  });
+}
+
+// ---------- Owner dashboard ----------
+function ownerPage({ r, stats }) {
+  const h = r.hours || {}, t = r.tagline || {};
+  const f = (label, name, v, attrs = '') => `<label><span>${label}</span><input name="${name}" value="${esc(v || '')}" ${attrs}></label>`;
+  return page({
+    title: `Owner tools — ${r.name}`,
+    body: `<section class="wrap narrow owner" data-id="${r.id}">
+  <p class="muted"><a href="${restaurantUrl(r)}">← ${esc(r.name)}</a></p>
+  <h1>Owner tools</h1>
+  <div class="stats">
+    <div><b>${stats.avg || '–'}</b><span>★ rating</span></div><div><b>${stats.n}</b><span>reviews</span></div>
+    <div><b>${stats.unanswered}</b><span>to reply</span></div>
+  </div>
+
+  <div class="panel"><h2>Menu</h2>
+    <p class="muted">Edit items and prices in the editor, or upload new photos and let the AI read them again.</p>
+    <div class="row-btns"><button class="btn" id="editMenu">Edit menu</button><a class="ghost" href="/add?r=${r.id}">Upload new photos</a><a class="ghost" href="${restaurantUrl(r)}/poster" target="_blank">Print QR poster</a></div>
+  </div>
+
+  <form class="panel" id="settings"><h2>Look &amp; ordering</h2>
+    <fieldset class="tpl-pick"><legend>Menu template</legend>
+      ${TEMPLATES.map(tp => `<label class="tpl"><input type="radio" name="template" value="${tp.id}"${r.template === tp.id ? ' checked' : ''}><span><b>${tp.name}</b><small>${tp.sub}</small><a href="${restaurantUrl(r)}?t=${tp.id}" target="_blank">Preview</a></span></label>`).join('')}
+    </fieldset>
+    <label class="check"><input type="checkbox" name="text_orders"${r.text_orders ? ' checked' : ''}> Let diners text their order to the restaurant</label>
+    <label><span>Mobile number that receives text orders</span><input name="sms_number" type="tel" value="${esc(r.sms_number ? r.sms_number.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3') : '')}" placeholder="(509) 555-0142"></label>
+    <label class="check"><input type="checkbox" name="menu_locked"${r.menu_locked ? ' checked' : ''}> Lock the menu: only I can change it (diners can't upload new versions)</label>
+    <div class="rv-act"><button class="btn">Save</button><span class="status" id="setStatus" role="status"></span></div>
+  </form>
+
+  <form class="panel" id="details"><h2>Restaurant details</h2>
+    <div class="fields">
+      ${f('Street address', 'address', r.address)}${f('ZIP', 'zip', r.zip, 'inputmode="numeric" maxlength="10"')}
+      ${f('Phone', 'phone', r.phone, 'type="tel"')}${f('Website', 'website', r.website)}
+      ${f('Cuisine', 'cuisine', r.cuisine)}
+      ${f('Hours (English)', 'hours_en', h.en)}${f('Horario (Español)', 'hours_es', h.es)}
+      ${f('Tagline (English)', 'tagline_en', t.en)}${f('Lema (Español)', 'tagline_es', t.es)}
+    </div>
+    <div class="rv-act"><button class="btn">Save details</button><span class="status" id="detStatus" role="status"></span></div>
+  </form>
+
+  <div class="panel"><h2>Reviews</h2><p class="muted">Reply to reviews right on your <a href="${restaurantUrl(r)}#reviews">restaurant page</a>.</p></div>
+  <p class="fine"><button class="link" id="release" type="button">Give up ownership of this listing</button></p>
+</section>`,
+    scripts: ['/static/owner.js?v=${V}']
+  });
+}
+
 function message({ title, text, status = 200 }) {
   return { status, html: page({ title: `${title} — ZipMenu`, body: `<section class="wrap narrow"><h1>${esc(title)}</h1><p>${text}</p><p><a class="btn" href="/">Back to ZipMenu</a></p></section>` }) };
 }
 
-module.exports = { page, directory, addPage, reviewPage, menuPage, posterPage, message, TEMPLATES };
+module.exports = { page, directory, addPage, reviewPage, menuPage, posterPage, claimPage, ownerPage, message, TEMPLATES };

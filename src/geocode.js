@@ -76,7 +76,7 @@ function enqueue(id) {
 // On startup: anything never geocoded, or that failed more than a day ago
 async function backfill() {
   if (!ENABLED) return;
-  const { rows } = await q(`SELECT id FROM restaurants WHERE current_menu_id IS NOT NULL AND lat IS NULL
+  const { rows } = await q(`SELECT id FROM restaurants WHERE lat IS NULL
     AND (geocoded_at IS NULL OR geocoded_at < now() - interval '1 day') ORDER BY id LIMIT 500`);
   rows.forEach(r => enqueue(r.id));
   if (rows.length) console.log(`Geocoding ${rows.length} restaurant(s) in the background`);

@@ -8,16 +8,16 @@ const geo = require('./geocode');
 
 class PublishError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 
-async function findOrCreateRestaurant(client, info) {
+async function findOrCreateRestaurant(client, info, setBy = null) {
   if (!info.name) throw new PublishError(400, 'Add the restaurant name.');
   if (!STATES[info.state] || !info.city) throw new PublishError(400, 'Add the city and state.');
   const key = [info.state, slugify(info.city), slugify(info.name)];
   let r = (await client.query('SELECT * FROM restaurants WHERE state=$1 AND city_slug=$2 AND slug=$3 FOR UPDATE', key)).rows[0];
   if (!r) {
     r = (await client.query(
-      `INSERT INTO restaurants (state, city_slug, slug, name, city, address, zip, phone, website, cuisine, hours, tagline)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
-      [...key, info.name, info.city, info.address, info.zip, info.phone, info.website, info.cuisine, info.hours, info.tagline])).rows[0];
+      `INSERT INTO restaurants (state, city_slug, slug, name, city, address, zip, phone, website, cuisine, hours, tagline, phone_set_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+      [...key, info.name, info.city, info.address, info.zip, info.phone, info.website, info.cuisine, info.hours, info.tagline, info.phone ? setBy : null])).rows[0];
   }
   return r;
 }
@@ -41,7 +41,7 @@ async function publishDraft(draftKey, menuIn, restaurantIn) {
     const info = sanitizeRestaurant(restaurantIn);
     let r = draft.restaurant_id
       ? (await client.query('SELECT * FROM restaurants WHERE id = $1 FOR UPDATE', [draft.restaurant_id])).rows[0]
-      : await findOrCreateRestaurant(client, info);
+      : await findOrCreateRestaurant(client, info, draft.uploader_phone_id);
 
     if (!r.claimed) {
       // Unclaimed: the newest upload fills in or corrects contact details. Claimed: the owner's details are never touched.
@@ -51,8 +51,9 @@ async function publishDraft(draftKey, menuIn, restaurantIn) {
            cuisine = COALESCE(NULLIF($6,''), cuisine),
            hours = CASE WHEN ($7::jsonb->>'en') <> '' OR ($7::jsonb->>'es') <> '' THEN $7::jsonb ELSE hours END,
            tagline = CASE WHEN ($8::jsonb->>'en') <> '' OR ($8::jsonb->>'es') <> '' THEN $8::jsonb ELSE tagline END,
+           phone_set_by = CASE WHEN NULLIF($4,'') IS NOT NULL AND $4 IS DISTINCT FROM phone THEN $9 ELSE phone_set_by END,
            updated_at = now() WHERE id = $1 RETURNING *`,
-        [r.id, info.address, info.zip, info.phone, info.website, info.cuisine, info.hours, info.tagline])).rows[0];
+        [r.id, info.address, info.zip, info.phone, info.website, info.cuisine, info.hours, info.tagline, draft.uploader_phone_id])).rows[0];
     }
 
     await client.query(`UPDATE menus SET status = 'replaced' WHERE restaurant_id = $1 AND status = 'published'`, [r.id]);
@@ -67,4 +68,4 @@ async function publishDraft(draftKey, menuIn, restaurantIn) {
   } finally { client.release(); }
 }
 
-module.exports = { publishDraft, PublishError };
+module.exports = { publishDraft, PublishError, findOrCreateRestaurant };

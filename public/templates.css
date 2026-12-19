@@ -113,3 +113,35 @@ button.item{cursor:pointer}
 .qr-full-in b{font:800 24px Manrope,sans-serif}
 .qr-full-code{margin:14px 0;line-height:0}.qr-full-code svg{width:100%;height:auto}
 .qr-full-in p{margin:0 0 16px;color:#555}
+
+/* No menu yet */
+.no-menu{text-align:center;padding:30px 10px}
+.no-menu h3{margin:0 0 6px;border:0!important}
+.no-menu p{margin:0 auto 16px;max-width:40ch;opacity:.8}
+
+/* Owner bar */
+.owner-bar{max-width:780px;margin:0 auto 12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:10px 14px;border-radius:14px;background:#e8f5e9;color:#1b5e20;font-weight:700}
+
+/* Reviews */
+.reviews{max-width:780px;margin:22px auto 0;padding:20px;border-radius:18px;background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow)}
+.reviews h2{font:800 24px Manrope,sans-serif;margin:0 0 12px;display:flex;flex-wrap:wrap;gap:10px;align-items:baseline}
+.rv-sum{font:700 16px "Source Sans 3",sans-serif;color:var(--mute)}
+.stars{color:#e6a100;letter-spacing:1px}.stars .off{color:var(--line)}
+.rv-form{display:grid;gap:10px;padding:14px;border-radius:14px;background:var(--bg);margin-bottom:16px}
+.rv-form h3{margin:0;font:800 18px Manrope,sans-serif}
+.rv-form label{display:grid;gap:4px;font-weight:600}
+.rv-form input[name=name],.rv-form textarea,.rv-replyform textarea{min-height:44px;padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-size:16px;width:100%}
+.star-pick{border:0;padding:0;margin:0}
+.star-pick legend{font-weight:600;margin-bottom:2px;padding:0}
+.star-row{display:inline-flex;flex-direction:row-reverse;gap:2px}
+.star-pick input{position:absolute;opacity:0;width:1px;height:1px}
+.star-pick label{font-size:34px;line-height:1;color:var(--line);cursor:pointer;padding:2px}
+.star-row label:hover,.star-row label:hover~label,.star-row input:checked~label{color:#e6a100}
+.star-pick input:focus-visible+label{outline:3px solid var(--zip);border-radius:6px}
+.rv{padding:14px 0;border-top:1px solid var(--line)}
+.rv header{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:15px}
+.rv header .ok{font-size:13px}.rv time{color:var(--mute);font-size:13px}
+.rv p{margin:6px 0 0;white-space:pre-line}
+.rv-reply{margin:10px 0 0 14px;padding:10px 12px;border-left:3px solid var(--zip);background:var(--bg);border-radius:0 10px 10px 0}
+.rv-reply p{margin:4px 0 0}
+.rv-replyform{display:grid;gap:6px;margin-top:8px}.rv-replyform .chip{justify-self:start}

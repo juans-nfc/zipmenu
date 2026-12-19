@@ -14,7 +14,18 @@ const { q, pool, migrate } = require('./db');
 const { extractMenu } = require('./extract');
 const { collectMenu } = require('./web');
 const { publishDraft } = require('./publish');
-const { STATES, slugify } = require('./util');
+const { STATES, slugify, restaurantUrl } = require('./util');
+const { sanitizeRestaurant } = require('./menu');
+
+// Make sure the restaurant is listed (map + directory) even when we have no menu for it yet
+async function ensureListing(row, state) {
+  const i = sanitizeRestaurant({ ...row, state, hours: {}, tagline: {} });
+  const key = [state, slugify(row.city), slugify(row.name)];
+  const r = (await q(`INSERT INTO restaurants (state, city_slug, slug, name, city, address, zip, phone, website, cuisine)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (state, city_slug, slug) DO UPDATE SET updated_at = restaurants.updated_at RETURNING *`,
+    [...key, i.name, i.city, i.address, i.zip, i.phone, i.website, i.cuisine])).rows[0];
+  return r;
+}
 
 function parseCsv(text) {
   const rows = []; let row = [], cell = '', inQ = false;
@@ -50,7 +61,13 @@ async function main() {
     const state = row.state.toLowerCase();
     console.log(`\n▶ ${row.name} (${row.city}, ${row.state})`);
     try {
-      if (!row.name || !row.city || !STATES[state] || !row.website) throw new Error('needs name, city, state and website');
+      if (!row.name || !row.city || !STATES[state]) throw new Error('needs name, city and state');
+      if (!row.website) {
+        const r = await ensureListing(row, state);
+        console.log('  listed without a menu (no website):', site + restaurantUrl(r));
+        results.push([row.name, 'listed, menu needed ' + site + restaurantUrl(r)]);
+        continue;
+      }
       const existing = (await q('SELECT * FROM restaurants WHERE state=$1 AND city_slug=$2 AND slug=$3', [state, slugify(row.city), slugify(row.name)])).rows[0];
       if (existing?.claimed) { console.log('  skipped: claimed by its owner'); results.push([row.name, 'skipped (claimed)']); continue; }
 
@@ -96,7 +113,11 @@ async function main() {
       }
     } catch (e) {
       console.log('  ✗', e.message);
-      results.push([row.name, 'failed: ' + e.message]);
+      let listed = '';
+      if (row.name && row.city && STATES[state]) {
+        try { const r = await ensureListing(row, state); listed = ` (listed without a menu: ${site + restaurantUrl(r)})`; } catch {}
+      }
+      results.push([row.name, 'failed: ' + e.message + listed]);
     }
     await sleep(2000);
   }

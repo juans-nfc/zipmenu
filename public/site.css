@@ -148,3 +148,26 @@ button,input,select,textarea{font:inherit}
 .link{border:0;background:none;padding:0;color:var(--zip);font-weight:700;text-decoration:underline;cursor:pointer;min-height:auto}
 .verified{margin:14px 0 0;font-weight:600;color:#2e7d32}
 #vCode{font:700 26px/1 Manrope,sans-serif;letter-spacing:8px;text-align:center}
+
+/* Listings, ratings */
+.card .need{font-style:normal;color:var(--zip);font-weight:700}
+.rt{font-style:normal;color:#e6a100;font-weight:800}
+
+/* Owner + claim */
+.claim-choice{display:grid;gap:8px}
+.row-btns{display:flex;flex-wrap:wrap;gap:8px}
+.row-btns .ghost{display:inline-flex;align-items:center;text-decoration:none}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
+.stats div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;text-align:center}
+.stats b{display:block;font:800 28px Manrope,sans-serif}.stats span{color:var(--mute);font-size:14px}
+.owner .panel label{display:grid;gap:4px;font-weight:600;margin:8px 0}
+.owner .panel label.check{display:flex;gap:10px;align-items:center;font-weight:400}
+.owner .panel input:not([type=checkbox]):not([type=radio]){min-height:44px;padding:6px 10px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font-size:16px;width:100%}
+.owner .check input{width:22px;height:22px;accent-color:var(--zip)}
+.tpl-pick{border:0;padding:0;margin:0 0 10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.tpl-pick legend{font-weight:700;margin-bottom:6px}
+.tpl{display:flex!important;gap:8px;align-items:flex-start;padding:10px;border:2px solid var(--line);border-radius:12px;cursor:pointer;margin:0!important}
+.tpl:has(input:checked){border-color:var(--zip)}
+.tpl input{accent-color:var(--zip);margin-top:4px}
+.tpl span{display:grid;font-weight:400}.tpl small{color:var(--mute)}.tpl a{color:var(--zip);font-weight:700;font-size:14px}
+.rv-act{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:10px}
