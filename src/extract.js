@@ -59,7 +59,7 @@ const MENU_TOOL = {
   }
 };
 
-const PROMPT = `These photos are pages of one restaurant's menu, in order. Transcribe the whole menu with save_menu.
+const PROMPT = `These photos are pages of one restaurant's menu, in order. Transcribe the whole menu by calling the save_menu tool exactly once. Do not answer in text.
 
 Rules:
 - Look everywhere (header, logo, footer, back page, stamps, stickers) for the restaurant's name, street address, city, state, ZIP, phone, website and hours, and put them in restaurant. Leave a field empty when it is not printed; never guess.
@@ -102,16 +102,25 @@ async function extractMenu(jpegBuffers) {
     model,
     max_tokens: 16000,
     tools: [MENU_TOOL],
-    tool_choice: { type: 'tool', name: 'save_menu' },
+    // Some models refuse a forced tool_choice, so let the model choose; the prompt requires save_menu.
+    tool_choice: { type: 'auto' },
     messages: [{ role: 'user', content }]
   });
 
-  const call = res.content.find(c => c.type === 'tool_use');
-  if (!call) throw new Error('The AI did not return a menu.');
+  const call = res.content.find(c => c.type === 'tool_use' && c.name === 'save_menu');
+  const menu = call ? call.input : jsonFromText(res.content.filter(c => c.type === 'text').map(c => c.text).join('\n'));
+  if (!menu) throw new Error('The AI did not return a menu (stop_reason: ' + res.stop_reason + ').');
   if (res.stop_reason === 'max_tokens') {
-    (call.input.warnings ||= []).push('Menu was too long to read in one pass; the end may be missing.');
+    (menu.warnings ||= []).push('Menu was too long to read in one pass; the end may be missing.');
   }
-  return { menu: addIds(call.input), usage: res.usage, model };
+  return { menu: addIds(menu), usage: res.usage, model };
+}
+
+// Fallback when the model answers in text: take the largest {...} block that parses
+function jsonFromText(t) {
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a < 0 || b <= a) return null;
+  try { const o = JSON.parse(t.slice(a, b + 1)); return Array.isArray(o.sections) ? o : null; } catch { return null; }
 }
 
 function sampleMenu() {
