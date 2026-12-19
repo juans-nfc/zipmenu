@@ -10,6 +10,7 @@ const { extractMenu, prepareImage, addIds } = require('./extract');
 const { sanitizeMenu, sanitizeRestaurant } = require('./menu');
 const { STATES, TEMPLATES, slugify, restaurantUrl } = require('./util');
 const R = require('./render');
+const geo = require('./geocode');
 
 const PORT = +process.env.PORT || 3000;
 const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(__dirname, '..', 'uploads');
@@ -31,31 +32,55 @@ const send = (res, { status, html }) => res.status(status).type('html').send(htm
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 // ---------- Directory ----------
-async function renderDirectory(req, res, fixed = {}) {
-  const f = {
-    q: String(req.query.q || '').trim().slice(0, 80),
-    state: String(fixed.state || req.query.state || '').toLowerCase().slice(0, 2),
-    city: String(fixed.city || req.query.city || '').toLowerCase().slice(0, 80),
-    cuisine: String(req.query.cuisine || '').toLowerCase().slice(0, 40)
+function readFilters(src, fixed = {}) {
+  return {
+    q: String(src.q || '').trim().slice(0, 80),
+    state: String(fixed.state || src.state || '').toLowerCase().slice(0, 2),
+    city: String(fixed.city || src.city || '').toLowerCase().slice(0, 80),
+    cuisine: String(src.cuisine || '').toLowerCase().slice(0, 40)
   };
+}
+
+// One search used by the list, the map and the map API. bbox = [west, south, east, north]
+async function search(f, bbox, limit = 60) {
   const like = '%' + f.q.replace(/[%_\\]/g, '\\$&') + '%';
+  const b = bbox || [null, null, null, null];
   const { rows } = await q(
-    `SELECT r.*, m.published_at FROM restaurants r JOIN menus m ON m.id = r.current_menu_id
+    `SELECT r.id, r.slug, r.name, r.city, r.city_slug, r.state, r.cuisine, r.claimed, r.lat, r.lng, m.published_at
+     FROM restaurants r JOIN menus m ON m.id = r.current_menu_id
      WHERE NOT r.is_hidden
        AND ($1 = '' OR r.name ILIKE $2 OR r.cuisine ILIKE $2 OR r.city ILIKE $2 OR m.data::text ILIKE $2)
        AND ($3 = '' OR r.state = $3)
        AND ($4 = '' OR r.city_slug = $4)
        AND ($5 = '' OR lower(r.cuisine) = $5)
-     ORDER BY (lower(r.name) LIKE lower($1) || '%') DESC, m.published_at DESC LIMIT 60`,
-    [f.q, like, f.state, f.city, f.cuisine]);
+       AND ($6::float8 IS NULL OR (r.lng BETWEEN $6 AND $8 AND r.lat BETWEEN $7 AND $9))
+     ORDER BY (lower(r.name) LIKE lower($1) || '%') DESC, m.published_at DESC LIMIT $10`,
+    [f.q, like, f.state, f.city, f.cuisine, b[0], b[1], b[2], b[3], limit]);
+  return rows;
+}
+
+const toPoint = r => ({ id: r.id, name: r.name, cuisine: r.cuisine || '', city: r.city, state: r.state, url: restaurantUrl(r),
+  claimed: r.claimed, updated: r.published_at, lat: r.lat, lng: r.lng });
+
+async function renderDirectory(req, res, fixed = {}) {
+  const f = readFilters(req.query, fixed);
+  const rows = await search(f, null, 200);
   const cities = (await q(
     `SELECT DISTINCT city, city_slug, state FROM restaurants WHERE current_menu_id IS NOT NULL AND NOT is_hidden
      AND ($1 = '' OR state = $1) ORDER BY city LIMIT 300`, [f.state])).rows;
   const cuisines = (await q(
     `SELECT DISTINCT lower(cuisine) c FROM restaurants WHERE cuisine <> '' AND current_menu_id IS NOT NULL AND NOT is_hidden ORDER BY 1 LIMIT 100`)).rows.map(r => r.c);
   const heading = fixed.cityName ? `${fixed.cityName}, ${fixed.state.toUpperCase()}` : '';
-  res.type('html').send(R.directory({ rows, filters: f, cities, cuisines, heading }));
+  res.type('html').send(R.directory({ rows: rows.map(toPoint), filters: f, cities, cuisines, heading }));
 }
+
+// Map API: restaurants inside the visible map area, with the same filters as the list
+app.get('/api/map', wrap(async (req, res) => {
+  const bbox = String(req.query.bbox || '').split(',').map(Number);
+  if (bbox.length !== 4 || bbox.some(n => !isFinite(n))) return res.status(400).json({ error: 'bbox=west,south,east,north' });
+  const rows = await search(readFilters(req.query), bbox, 300);
+  res.set('Cache-Control', 'public, max-age=60').json({ rows: rows.map(toPoint) });
+}));
 
 app.get('/', wrap((req, res) => renderDirectory(req, res)));
 
@@ -186,6 +211,7 @@ app.post('/api/review/:key/publish', express.json({ limit: '1mb' }), wrap(async 
     await client.query(`UPDATE menus SET status = 'published', restaurant_id = $2, data = $3, published_at = now() WHERE id = $1`, [draft.id, r.id, menu]);
     await client.query(`UPDATE restaurants SET current_menu_id = $2, updated_at = now() WHERE id = $1`, [r.id, draft.id]);
     await client.query('COMMIT');
+    geo.enqueue(r.id);
     res.json({ url: restaurantUrl(r) });
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
@@ -226,5 +252,5 @@ app.use((err, req, res, next) => {
   send(res, R.message({ title: 'Something went wrong', text: 'Please try again.', status: 500 }));
 });
 
-migrate().then(() => app.listen(PORT, () => console.log(`ZipMenu on :${PORT}`)))
+migrate().then(() => { app.listen(PORT, () => console.log(`ZipMenu on :${PORT}`)); geo.backfill().catch(e => console.warn('geocode backfill:', e.message)); })
   .catch(e => { console.error('Startup failed:', e); process.exit(1); });

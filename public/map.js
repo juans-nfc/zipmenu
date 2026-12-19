@@ -1,0 +1,114 @@
+// Directory map: Leaflet + CARTO/OpenStreetMap tiles, list ⇄ map toggle, "Search this area", "Near me".
+(() => {
+  const boot = JSON.parse(document.getElementById('points').textContent);
+  const $ = id => document.getElementById(id);
+  const split = $('split'), list = $('list'), areaBtn = $('area');
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const hue = s => [...String(s).toLowerCase()].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
+  const fmt = d => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const PIN = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 45s15-14.5 15-26a15 15 0 0 0-30 0c0 11.5 15 26 15 26z" fill="#e8461e" stroke="#fff" stroke-width="2.5"/><path d="M17.5 12.5h13l-13 13h13" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+  let map, layer, markers = new Map(), quiet = true;
+
+  // ----- list / map toggle (phones) -----
+  function setView(v) {
+    split.dataset.view = v;
+    $('v-list').setAttribute('aria-pressed', v === 'list');
+    $('v-map').setAttribute('aria-pressed', v === 'map');
+    if (v === 'map') { initMap(); setTimeout(() => map && map.invalidateSize(), 50); }
+  }
+  $('v-list').addEventListener('click', () => setView('list'));
+  $('v-map').addEventListener('click', () => setView('map'));
+
+  // ----- map -----
+  function initMap() {
+    if (map || !window.L) return;
+    map = L.map('map', { scrollWheelZoom: false, zoomControl: true });
+    map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+      maxZoom: 19, subdomains: 'abcd',
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+    }).addTo(map);
+    layer = L.layerGroup().addTo(map);
+    draw(boot.rows, true);
+    setTimeout(() => { quiet = false; }, 400);
+    // Show "Search this area" when the viewer pans or zooms (not when we move the map ourselves)
+    map.on('dragstart', () => { areaBtn.hidden = false; });
+    map.on('zoomstart', () => { if (!quiet) areaBtn.hidden = false; });
+    map.on('click', () => map.scrollWheelZoom.enable());
+  }
+
+  function draw(rows, fit) {
+    if (!map) return;
+    layer.clearLayers(); markers.clear();
+    const icon = L.divIcon({ className: 'zm-pin', html: PIN, iconSize: [34, 34], iconAnchor: [17, 33], popupAnchor: [0, -30] });
+    const pts = rows.filter(r => r.lat != null);
+    for (const r of pts) {
+      const m = L.marker([r.lat, r.lng], { icon, title: r.name, riseOnHover: true })
+        .bindPopup(`<b>${esc(r.name)}</b><br><span>${esc([r.cuisine, r.city + ', ' + r.state.toUpperCase()].filter(Boolean).join(' · '))}</span><br><a href="${esc(r.url)}">View menu →</a>`);
+      m.on('click', () => hot(r.id, true));
+      m.addTo(layer); markers.set(String(r.id), m);
+    }
+    if (fit) {
+      if (pts.length) map.fitBounds(L.latLngBounds(pts.map(r => [r.lat, r.lng])).pad(0.15), { maxZoom: 14 });
+      else map.setView([39.5, -98.35], 4);
+    }
+    const note = $('mapnote'); if (note) note.hidden = pts.length > 0;
+  }
+
+  // Highlight a card when its pin is tapped, and a pin when its card is hovered
+  function hot(id, scroll) {
+    for (const c of list.querySelectorAll('.card.hot')) c.classList.remove('hot');
+    const c = list.querySelector(`.card[data-id="${id}"]`);
+    if (c) { c.classList.add('hot'); if (scroll && split.dataset.view !== 'map') c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  }
+  list.addEventListener('mouseover', e => {
+    const c = e.target.closest('.card'); if (!c) return;
+    for (const [id, m] of markers) m.getElement()?.classList.toggle('hot', id === c.dataset.id);
+  });
+
+  function cards(rows) {
+    list.innerHTML = rows.length ? rows.map(r => `<a class="card" href="${esc(r.url)}" data-id="${r.id}">
+      <span class="mono" style="--h:${hue(r.cuisine || r.name)}">${esc((r.name.match(/[A-Za-z0-9]/) || ['?'])[0].toUpperCase())}</span>
+      <span class="card-txt"><b>${esc(r.name)}</b>
+        <span>${esc([r.cuisine, r.city + ', ' + r.state.toUpperCase()].filter(Boolean).join(' · '))}</span>
+        <small>${r.claimed ? '<i class="ok">✓ Owner verified</i> · ' : ''}Updated ${fmt(r.updated)}</small></span></a>`).join('')
+      : '<div class="empty"><p>No menus in this area yet.</p><a class="btn" href="/add">Add the first one</a></div>';
+    $('count').textContent = `${rows.length}${rows.length === 300 ? '+' : ''} restaurant${rows.length === 1 ? '' : 's'} in this area`;
+  }
+
+  async function searchArea() {
+    const b = map.getBounds();
+    const p = new URLSearchParams({ bbox: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(n => n.toFixed(5)).join(','), q: boot.filters.q || '', cuisine: boot.filters.cuisine || '' });
+    areaBtn.disabled = true; areaBtn.textContent = 'Searching…';
+    try {
+      const res = await fetch('/api/map?' + p);
+      const out = await res.json();
+      draw(out.rows, false); cards(out.rows);
+      areaBtn.hidden = true;
+    } catch { areaBtn.textContent = 'Try again'; }
+    finally { areaBtn.disabled = false; if (areaBtn.textContent === 'Searching…') areaBtn.textContent = 'Search this area'; }
+  }
+  areaBtn.addEventListener('click', searchArea);
+
+  // ----- near me -----
+  $('near').addEventListener('click', () => {
+    const btn = $('near');
+    if (!navigator.geolocation) { btn.textContent = 'Location unavailable'; return; }
+    btn.textContent = 'Locating…';
+    navigator.geolocation.getCurrentPosition(pos => {
+      btn.textContent = 'Near me';
+      if (matchMedia('(max-width: 899px)').matches) setView('map');
+      initMap();
+      quiet = true; map.setView([pos.coords.latitude, pos.coords.longitude], 13); setTimeout(() => { quiet = false; }, 600);
+      L.circleMarker([pos.coords.latitude, pos.coords.longitude], { radius: 7, color: '#fff', weight: 3, fillColor: '#2f6fed', fillOpacity: 1 }).addTo(map);
+      setTimeout(searchArea, 300);
+    }, () => { btn.textContent = 'Location blocked'; setTimeout(() => btn.textContent = 'Near me', 2500); }, { timeout: 10000, maximumAge: 60000 });
+  });
+
+  // Desktop shows list and map side by side, so start the map right away
+  const wide = matchMedia('(min-width: 900px)');
+  const start = () => { if (wide.matches) { initMap(); map && map.invalidateSize(); } };
+  wide.addEventListener('change', start);
+  start();
+})();

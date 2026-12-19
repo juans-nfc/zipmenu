@@ -6,7 +6,8 @@ Free AI menus and a directory for small, local restaurants. Anyone snaps a photo
 
 | Page | What it does |
 |---|---|
-| `/` | Directory: search (name, cuisine, city, **any dish on any menu**), filter by state / city / cuisine |
+| `/` | Directory: search (name, cuisine, city, **any dish on any menu**), filter by state / city / cuisine, **list + map** with “Search this area” and “Near me” |
+| `/api/map?bbox=w,s,e,n` | Restaurants inside a map area (same `q` / `cuisine` filters) |
 | `/<state>/<city>` | City directory page (SEO landing page) |
 | `/add` | Upload 1–6 menu photos + city/state; `/add?r=<id>` uploads a newer menu for an existing restaurant |
 | `/review/<key>` | Edit what the AI read (EN/ES names, descriptions, prices, sections) beside the photos, then publish |
@@ -62,6 +63,12 @@ Restaurant details (name, address, phone, hours, cuisine, tagline) live on the `
 ## How the AI step works
 
 `src/extract.js` resizes photos to ≤1600 px JPEG (sharp, EXIF-rotated), sends all pages in one request with a forced `save_menu` tool call, so the output always matches the schema. Model is `ANTHROPIC_MODEL` (default Sonnet). Token counts are saved per menu (`ai_input_tokens`, `ai_output_tokens`) so you can watch cost. Uploads are rate-limited per IP (`UPLOADS_PER_HOUR`).
+
+## Map
+
+- Pins are placed from each restaurant's address after publish, in a slow background queue: **US Census geocoder** (free, no key) for street addresses, then **OpenStreetMap Nominatim** (1 request/second, contact in `GEOCODE_CONTACT`). City-only listings get a city point, spread slightly so pins don't stack. Anything missing is retried on startup.
+- Map tiles: **CARTO Voyager** over OpenStreetMap data, via Leaflet 1.9.4 from cdnjs. Free for low traffic with attribution; if ZipMenu grows, switch the tile URL in `public/map.js` to a paid plan (MapTiler, Stadia, CARTO).
+- Logo: `public/logo.svg` (Local pin). Favicons and the home-screen icon are in `public/`.
 
 ## Rules that protect the data
 

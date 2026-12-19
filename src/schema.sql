@@ -42,6 +42,11 @@ CREATE TABLE IF NOT EXISTS menus (
 );
 
 ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS zip TEXT;
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS lat DOUBLE PRECISION;
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS lng DOUBLE PRECISION;
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS geo_precision TEXT;      -- street | city | none
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS geocoded_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS restaurants_geo_idx ON restaurants (lat, lng);
 
 CREATE INDEX IF NOT EXISTS restaurants_city_idx ON restaurants (state, city_slug);
 CREATE INDEX IF NOT EXISTS restaurants_cuisine_idx ON restaurants (lower(cuisine));

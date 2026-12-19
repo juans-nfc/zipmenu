@@ -5,7 +5,10 @@ const FONTS = 'https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=
 const SITE = process.env.PUBLIC_URL || 'https://zipmenu.com';
 const jsonForScript = o => JSON.stringify(o).replace(/</g, '\\u003c');
 
-function page({ title, desc = '', body, lang = 'en', head = '', canonical = '', scripts = [] }) {
+const PIN = `<svg class="pin" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 45s15-14.5 15-26a15 15 0 0 0-30 0c0 11.5 15 26 15 26z" fill="#e8461e"/><path d="M17.5 12.5h13l-13 13h13" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const LOGO = `<a class="logo" href="/" aria-label="ZipMenu home">${PIN}<span><b>zip</b>menu</span></a>`;
+
+function page({ title, desc = '', body, lang = 'en', head = '', canonical = '', scripts = [], bodyClass = '' }) {
   return `<!DOCTYPE html>
 <html lang="${lang}">
 <head>
@@ -14,57 +17,92 @@ function page({ title, desc = '', body, lang = 'en', head = '', canonical = '', 
 <title>${esc(title)}</title>
 ${desc ? `<meta name="description" content="${esc(desc)}">` : ''}
 ${canonical ? `<link rel="canonical" href="${esc(SITE + canonical)}">` : ''}
+<meta name="theme-color" content="#17110e">
+<meta property="og:site_name" content="ZipMenu"><meta property="og:title" content="${esc(title)}">
+${desc ? `<meta property="og:description" content="${esc(desc)}">` : ''}<meta property="og:image" content="${esc(SITE)}/static/icon-512.png">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="icon" href="/static/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="${FONTS}">
-<link rel="stylesheet" href="/static/site.css">
+<link rel="stylesheet" href="/static/site.css?v=3">
 ${head}
 </head>
-<body>
-<header class="nav"><a class="logo" href="/"><b>zip</b>menu</a>
-<nav><a href="/">Find a menu</a><a class="btn" href="/add">Add a menu</a></nav></header>
+<body class="${bodyClass}">
+<header class="nav"><div class="nav-in">${LOGO}
+<nav><a href="/#results">Find a menu</a><a class="btn" href="/add">Add a menu</a></nav></div></header>
 ${body}
-<footer class="foot">ZipMenu is free for small, local restaurants. Menus are uploaded by diners and owners — prices may change.</footer>
+<footer class="foot"><div class="foot-in">
+  <div>${LOGO}<p>Free menus for small, local restaurants. Uploaded by diners and owners — prices may change.</p></div>
+  <nav><a href="/">Directory</a><a href="/add">Add a menu</a><a href="/claim/0">For restaurant owners</a></nav>
+</div></footer>
 ${scripts.map(s => `<script src="${s}" defer></script>`).join('')}
 </body>
 </html>`;
 }
 
 // ---------- Directory ----------
+const fmtDate = d => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
+function card(r) {
+  return `<a class="card" href="${esc(r.url)}" data-id="${r.id}">
+    <span class="mono" style="--h:${hue(r.cuisine || r.name)}">${esc((r.name.match(/[A-Za-z0-9]/) || ['?'])[0].toUpperCase())}</span>
+    <span class="card-txt"><b>${esc(r.name)}</b>
+      <span>${esc([r.cuisine, `${r.city}, ${r.state.toUpperCase()}`].filter(Boolean).join(' · '))}</span>
+      <small>${r.claimed ? '<i class="ok">✓ Owner verified</i> · ' : ''}Updated ${fmtDate(r.updated)}</small></span>
+  </a>`;
+}
+const hue = s => [...String(s).toLowerCase()].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
+
 function directory({ rows, filters, cities, cuisines, heading }) {
   const f = filters;
   const stateOpts = Object.entries(STATES).map(([k, v]) => `<option value="${k}"${f.state === k ? ' selected' : ''}>${esc(v)}</option>`).join('');
   const cityOpts = cities.map(c => `<option value="${esc(c.city_slug)}"${f.city === c.city_slug ? ' selected' : ''}>${esc(c.city)}, ${esc(c.state.toUpperCase())}</option>`).join('');
   const cuisineOpts = cuisines.map(c => `<option value="${esc(c)}"${f.cuisine === c ? ' selected' : ''}>${esc(c[0].toUpperCase() + c.slice(1))}</option>`).join('');
-  const cards = rows.map(r => `<a class="card" href="${restaurantUrl(r)}">
-      <b>${esc(r.name)}</b>
-      <span>${esc([r.cuisine, `${r.city}, ${r.state.toUpperCase()}`].filter(Boolean).join(' · '))}</span>
-      <small>${r.claimed ? '✓ Owner verified · ' : ''}Updated ${new Date(r.published_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</small>
-    </a>`).join('');
+  const points = rows.filter(r => r.lat != null);
+  const filtered = f.q || f.state || f.city || f.cuisine;
   return page({
     title: heading ? `${heading} menus — ZipMenu` : 'ZipMenu — menus from small local restaurants',
-    desc: 'Find menus from small, local restaurants. Free for restaurants — snap a photo of a menu and it goes online in seconds.',
-    canonical: '/',
-    body: `<section class="hero">
-  <h1>${heading ? esc(heading) + ' menus' : 'Menus from the places down the street'}</h1>
-  <p>Small, local restaurants only. See a menu that's missing? Snap a photo and add it in under a minute.</p>
-  <form class="search" method="get" action="/">
-    <input name="q" type="search" placeholder="Taco, pho, pizza, restaurant name…" value="${esc(f.q)}" aria-label="Search">
+    desc: 'Find menus from small, local restaurants on a map. Free for restaurants — snap a photo of a menu and it goes online in seconds.',
+    canonical: heading ? `/${f.state}/${f.city}` : '/',
+    bodyClass: 'home',
+    head: `<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" crossorigin>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" crossorigin defer></script>`,
+    body: `<section class="hero"><div class="hero-in">
+  <p class="kicker">${PIN} ${heading ? 'Local menus' : 'Free · local · no chains'}</p>
+  <h1>${heading ? esc(heading) + ' menus' : 'Menus from the places <em>down the street</em>'}</h1>
+  <p class="lede">Find a menu, see it on the map, order by text. See one that's missing? Snap a photo — it's online in under a minute.</p>
+  <form class="search" method="get" action="/#results">
+    <input name="q" type="search" placeholder="Tacos, pho, pizza, restaurant name…" value="${esc(f.q)}" aria-label="Search">
     <select name="state" aria-label="State"><option value="">Any state</option>${stateOpts}</select>
     <select name="city" aria-label="City"><option value="">Any city</option>${cityOpts}</select>
     <select name="cuisine" aria-label="Cuisine"><option value="">Any cuisine</option>${cuisineOpts}</select>
     <button>Search</button>
   </form>
+</div></section>
+<section class="results" id="results">
+  <div class="bar">
+    <p id="count" class="count">${rows.length ? `${rows.length}${rows.length === 200 ? '+' : ''} restaurant${rows.length === 1 ? '' : 's'}${filtered ? ' match' : ''}` : ''}</p>
+    <div class="bar-act">
+      <button type="button" class="chip" id="near">Near me</button>
+      <div class="seg" role="group" aria-label="View"><button type="button" id="v-list" aria-pressed="true">List</button><button type="button" id="v-map" aria-pressed="false">Map</button></div>
+    </div>
+  </div>
+  <div class="split" id="split" data-view="list">
+    <div class="list" id="list">${rows.length ? rows.map(card).join('') :
+      `<div class="empty"><p>No menus here yet.</p><a class="btn" href="/add">Be the first — add a menu</a></div>`}</div>
+    <div class="mapwrap"><div id="map" role="region" aria-label="Map of restaurants"></div>
+      <button type="button" id="area" class="area" hidden>Search this area</button>
+      ${points.length ? '' : '<p class="mapnote" id="mapnote">Restaurants appear on the map once their address is located.</p>'}</div>
+  </div>
 </section>
-<section class="wrap">
-  ${rows.length ? `<p class="muted">${rows.length}${rows.length === 60 ? '+' : ''} restaurant${rows.length === 1 ? '' : 's'}</p><div class="grid">${cards}</div>`
-    : `<div class="empty"><p>No menus here yet.</p><a class="btn" href="/add">Be the first — add a menu</a></div>`}
-</section>`
+<script id="points" type="application/json">${jsonForScript({ rows: points, filters: f })}</script>`,
+    scripts: ['/static/map.js?v=1']
   });
 }
 
 // ---------- Add a menu ----------
 function addPage({ restaurant }) {
-  const stateOpts = '<option value="">Read from menu</option>' + Object.entries(STATES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+  const stateOpts = '<option value="">From menu</option>' + Object.entries(STATES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
   return page({
     title: 'Add a menu — ZipMenu',
     body: `<section class="wrap narrow">
@@ -79,10 +117,10 @@ function addPage({ restaurant }) {
     <div id="thumbs" class="thumbs"></div>
     ${restaurant ? '' : `
     <p class="muted">Name, address and phone are read off the menu. Fill these in only if the menu doesn't show them — you can fix anything on the next screen.</p>
-    <label>Restaurant name <small>(optional)</small><input name="name" maxlength="120"></label>
+    <label><span>Restaurant name <small>(optional)</small></span><input name="name" maxlength="120"></label>
     <div class="two">
-      <label>City <small>(optional)</small><input name="city" maxlength="80" placeholder="Wenatchee"></label>
-      <label>State <small>(optional)</small><select name="state">${stateOpts}</select></label>
+      <label><span>City <small>(optional)</small></span><input name="city" maxlength="80" placeholder="Wenatchee"></label>
+      <label><span>State <small>(optional)</small></span><select name="state">${stateOpts}</select></label>
     </div>
     <label class="check"><input type="checkbox" name="not_chain" required> This is a local restaurant, not a national chain</label>`}
     <button class="btn big" id="go">Read my menu</button>
