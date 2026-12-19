@@ -25,8 +25,9 @@
     if (map || !window.L) return;
     map = L.map('map', { scrollWheelZoom: false, zoomControl: true });
     map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-      maxZoom: 19, subdomains: 'abcd',
+    // CARTO requires a (free) key on every tile request; without it tiles show a watermark
+    L.tileLayer('https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png' + (boot.cartoKey ? '?key=' + encodeURIComponent(boot.cartoKey) : ''), {
+      maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
     }).addTo(map);
     layer = L.layerGroup().addTo(map);

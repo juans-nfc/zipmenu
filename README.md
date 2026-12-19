@@ -67,7 +67,7 @@ Restaurant details (name, address, phone, hours, cuisine, tagline) live on the `
 ## Map
 
 - Pins are placed from each restaurant's address after publish, in a slow background queue: **US Census geocoder** (free, no key) for street addresses, then **OpenStreetMap Nominatim** (1 request/second, contact in `GEOCODE_CONTACT`). City-only listings get a city point, spread slightly so pins don't stack. Anything missing is retried on startup.
-- Map tiles: **CARTO Voyager** over OpenStreetMap data, via Leaflet 1.9.4 from cdnjs. Free for low traffic with attribution; if ZipMenu grows, switch the tile URL in `public/map.js` to a paid plan (MapTiler, Stadia, CARTO).
+- Map tiles: **CARTO Voyager** over OpenStreetMap data, via Leaflet 1.9.4 from cdnjs. Needs `CARTO_KEY` in `.env` (free from carto.com/basemaps/apikey; free tier is 1M tile requests/month for commercial use). The key is sent to browsers — restrict it to zipmenu.com in the CARTO dashboard.
 - Logo: `public/logo.svg` (Local pin). Favicons and the home-screen icon are in `public/`.
 
 ## Rules that protect the data

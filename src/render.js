@@ -95,7 +95,7 @@ function directory({ rows, filters, cities, cuisines, heading }) {
       ${points.length ? '' : '<p class="mapnote" id="mapnote">Restaurants appear on the map once their address is located.</p>'}</div>
   </div>
 </section>
-<script id="points" type="application/json">${jsonForScript({ rows: points, filters: f })}</script>`,
+<script id="points" type="application/json">${jsonForScript({ rows: points, filters: f, cartoKey: process.env.CARTO_KEY || '' })}</script>`,
     scripts: ['/static/map.js?v=1']
   });
 }
