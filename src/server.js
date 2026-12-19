@@ -229,6 +229,14 @@ app.post('/api/review/:key/publish', express.json({ limit: '1mb' }), wrap(async 
   }
 }));
 
+app.get('/owners', wrap(async (req, res) => {
+  const qs = String(req.query.q || '').trim().slice(0, 80);
+  const rows = qs ? (await q(`SELECT id, name, city, state, cuisine, claimed FROM restaurants
+    WHERE NOT is_hidden AND name ILIKE $1 ORDER BY (lower(name) LIKE lower($2) || '%') DESC, name LIMIT 30`,
+    ['%' + qs.replace(/[%_\\]/g, '\\$&') + '%', qs])).rows : [];
+  res.type('html').send(R.ownersPage({ q: qs, rows }));
+}));
+app.get('/claim', (req, res) => res.redirect('/owners'));
 app.use(reviews.router);
 app.use(owner.router);
 

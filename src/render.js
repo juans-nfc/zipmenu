@@ -35,7 +35,7 @@ ${head}
 ${body}
 <footer class="foot"><div class="foot-in">
   <div>${LOGO}<p>Free menus for small, local restaurants. Uploaded by diners and owners — prices may change.</p></div>
-  <nav><a href="/">Directory</a><a href="/add">Add a menu</a><a href="/claim/0">For restaurant owners</a></nav>
+  <nav><a href="/">Directory</a><a href="/add">Add a menu</a><a href="/owners">For restaurant owners</a></nav>
 </div></footer>
 ${scripts.map(s => `<script src="${s}${s.includes('?') ? '' : '?v=' + V}" defer></script>`).join('')}
 </body>
@@ -333,6 +333,49 @@ h1{font:800 44px/1.05 Manrope,sans-serif;letter-spacing:-1px;margin:0 0 6px}
 </div></body></html>`;
 }
 
+// ---------- For restaurant owners ----------
+function ownersPage({ q, rows }) {
+  const perks = [
+    ['Your menu, online free', 'Snap a photo of your menu. AI turns it into a clean web menu in English and Spanish. No cost, no contract.'],
+    ['Pick a look', 'Choose a template that fits your place: Classic, Cantina, Chalkboard or Modern.'],
+    ['Orders by text', 'Diners tap dishes and send the order to your phone as a text. No apps, no fees.'],
+    ['QR codes and posters', 'Print a QR poster for tables and windows. It always opens your latest menu.'],
+    ['Lock your menu', 'Only you can change it. Diners can still suggest updates by uploading photos while it’s unlocked.'],
+    ['Reply to reviews', 'Reviewers verify their phone, so reviews come from real people. Thank them or answer questions.']
+  ];
+  const results = q ? (rows.length ? rows.map(r => `<a class="card" href="/claim/${r.id}">
+      <span class="mono" style="--h:${hue(r.cuisine || r.name)}">${esc((r.name.match(/[A-Za-z0-9]/) || ['?'])[0].toUpperCase())}</span>
+      <span class="card-txt"><b>${esc(r.name)}</b><span>${esc([r.cuisine, `${r.city}, ${r.state.toUpperCase()}`].filter(Boolean).join(' · '))}</span>
+      <small>${r.claimed ? '<i class="ok">Already claimed</i>' : '<i class="need">Claim this restaurant →</i>'}</small></span></a>`).join('')
+    : `<div class="empty"><p>We couldn't find “${esc(q)}”.</p><a class="btn" href="/add">Add your menu, then claim it</a></div>`) : '';
+  return page({
+    title: 'For restaurant owners — ZipMenu',
+    desc: 'Claim your restaurant on ZipMenu: a free online menu in English and Spanish, text ordering, QR posters and verified reviews.',
+    canonical: '/owners',
+    body: `<section class="hero"><div class="hero-in">
+  <p class="kicker">${PIN} For restaurant owners</p>
+  <h1>Your menu online. <em>Free.</em></h1>
+  <p class="lede">ZipMenu is free for small, local restaurants. Find your restaurant, prove it's yours with a quick phone call, and take over your page.</p>
+  <form class="search owners-search" method="get" action="/owners#find">
+    <input name="q" type="search" placeholder="Your restaurant's name" value="${esc(q)}" aria-label="Restaurant name" required>
+    <button>Find my restaurant</button>
+  </form>
+</div></section>
+<section class="wrap" id="find">
+  ${q ? `<h2 class="sec-title">Results</h2><div class="grid">${results}</div>` : ''}
+  <h2 class="sec-title">What you get</h2>
+  <div class="perks">${perks.map(([t, d]) => `<div class="perk"><b>${t}</b><p>${d}</p></div>`).join('')}</div>
+  <h2 class="sec-title">How claiming works</h2>
+  <ol class="steps">
+    <li><b>Find your restaurant</b> above. Not listed? <a href="/add">Add your menu</a> first; it takes a minute.</li>
+    <li><b>Verify your mobile number</b> with a text code, so we know who you are.</li>
+    <li><b>We call your restaurant's listed phone</b> (or text it, if it's a mobile) with a 6-digit code. Enter it and the page is yours.</li>
+  </ol>
+  <p class="muted">Phone number on the listing wrong, or can't take a call at the restaurant? Email <b>${esc(process.env.ADMIN_EMAIL || 'hello@zipmenu.com')}</b> and we'll verify you another way.</p>
+</section>`
+  });
+}
+
 // ---------- Claim ----------
 function claimPage({ r, maskedPhone, blocked, admin }) {
   return page({
@@ -412,4 +455,4 @@ function message({ title, text, status = 200 }) {
   return { status, html: page({ title: `${title} — ZipMenu`, body: `<section class="wrap narrow"><h1>${esc(title)}</h1><p>${text}</p><p><a class="btn" href="/">Back to ZipMenu</a></p></section>` }) };
 }
 
-module.exports = { page, directory, addPage, reviewPage, menuPage, posterPage, claimPage, ownerPage, message, TEMPLATES };
+module.exports = { page, directory, addPage, reviewPage, menuPage, posterPage, ownersPage, claimPage, ownerPage, message, TEMPLATES };
