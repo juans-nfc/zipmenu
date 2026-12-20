@@ -7,11 +7,15 @@ const phone = require('./phone');
 const { TEMPLATES, restaurantUrl } = require('./util');
 const { sanitizeRestaurant } = require('./menu');
 const geo = require('./geocode');
+const { sanitizeMenu } = require('./menu');
+const { addIds } = require('./extract');
+const { syncLanguages } = require('./translate');
+const { publishDraft } = require('./publish');
 const R = require('./render');
 
 const router = express.Router();
 const TEMPLATE_IDS = new Set(TEMPLATES.map(t => t.id));
-const ADMIN = process.env.ADMIN_EMAIL || 'hello@zipmenu.com';
+const ADMIN = process.env.ADMIN_EMAIL || 'admin@zipmenu.com';
 const fail = (res, status, error) => res.status(status).json({ error });
 const send = (res, { status, html }) => res.status(status).type('html').send(html);
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -110,6 +114,21 @@ router.post('/api/owner/:id/edit-menu', wrap(async (req, res) => {
   await q(`INSERT INTO menus (draft_key, restaurant_id, data, source, uploader_phone_id, ai_model) VALUES ($1,$2,$3,'owner',$4,'edit')`,
     [key, o.r.id, data, o.p.id]);
   res.json({ review: '/review/' + key });
+}));
+
+// Quick edit: save small changes straight from the menu page and publish them right away
+router.post('/api/owner/:id/menu', express.json({ limit: '1mb' }), wrap(async (req, res) => {
+  const o = await ownerOf(req, res, true); if (!o) return;
+  const lang = req.body.lang === 'es' ? 'es' : 'en';
+  const menu = addIds(sanitizeMenu({ sections: req.body.sections }));
+  if (!menu.sections.length) return fail(res, 400, 'The menu needs at least one section with an item.');
+  const cur = o.r.current_menu_id ? (await q('SELECT data FROM menus WHERE id = $1', [o.r.current_menu_id])).rows[0]?.data : null;
+  const translated = await syncLanguages(menu, cur, lang);
+  const key = crypto.randomBytes(12).toString('base64url');
+  await q(`INSERT INTO menus (draft_key, restaurant_id, data, source, uploader_phone_id, ai_model) VALUES ($1,$2,$3,'owner',$4,'quick-edit')`,
+    [key, o.r.id, menu, o.p.id]);
+  await publishDraft(key, menu, {});
+  res.json({ ok: true, translated });
 }));
 
 router.post('/api/owner/:id/release', wrap(async (req, res) => {

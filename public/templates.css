@@ -145,3 +145,36 @@ button.item{cursor:pointer}
 .rv-reply{margin:10px 0 0 14px;padding:10px 12px;border-left:3px solid var(--zip);background:var(--bg);border-radius:0 10px 10px 0}
 .rv-reply p{margin:4px 0 0}
 .rv-replyform{display:grid;gap:6px;margin-top:8px}.rv-replyform .chip{justify-self:start}
+
+/* Sold out */
+.item.soldout .nm,.item.soldout .pr,.item.soldout .ds{opacity:.45}
+.item.soldout .pr{text-decoration:line-through}
+.tg.so{background:#c62828;color:#fff;border-color:#c62828;opacity:1}
+
+/* Owner quick edit (neutral panels so it reads on every template) */
+.ob-act{display:flex;gap:8px;flex-wrap:wrap}
+.owner-bar .chip{text-decoration:none;display:inline-flex;align-items:center}
+.qe-on .share,.qe-on .reviews,.qe-on .after{display:none}
+.qe-sec{margin-top:18px;padding:14px;border-radius:14px;background:#fff;color:#17110e;border:2px dashed #e8461e;font-family:"Source Sans 3",sans-serif}
+.qe-l{display:grid;gap:3px;font-size:12px;font-weight:700;color:#625c55;text-transform:none}
+.qe-in{min-height:42px;padding:6px 10px;border:1.5px solid #d9d4cd;border-radius:9px;background:#faf8f5;color:#17110e;font:16px "Source Sans 3",sans-serif;width:100%}
+textarea.qe-in{resize:vertical;min-height:42px}
+.qe-in:focus{border-color:#e8461e;outline:none}
+.qe-secname{font:800 18px Manrope,sans-serif}
+.qe-item{margin-top:10px;padding:10px;border-radius:10px;background:#f4f1ed;display:grid;gap:6px}
+.qe-item.is-so{background:#fdecea}
+.qe-row{display:flex;gap:8px}.qe-row .grow{flex:1}.qe-price{width:110px;flex:none}
+.qe-tools{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.qe-so{display:flex;gap:6px;align-items:center;font-weight:700;color:#c62828;font-size:14px}
+.qe-so input{width:20px;height:20px;accent-color:#c62828}
+.qe-btns{display:flex;gap:4px}
+.qe-ic{min-width:40px;min-height:40px;border:1.5px solid #d9d4cd;border-radius:9px;background:#fff;color:#17110e;font-size:18px;cursor:pointer}
+.qe-ic:disabled{opacity:.3;cursor:default}.qe-del:hover{border-color:#c62828;color:#c62828}
+.qe-add{margin-top:10px;width:100%;min-height:44px;border:2px dashed #d9d4cd;border-radius:10px;background:transparent;color:#17110e;font-weight:700;cursor:pointer}
+.qe-addsec{margin-top:18px;background:#fff}
+.qe-bar{position:fixed;inset-inline:0;bottom:0;z-index:1500;background:#17110e;color:#fff;padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
+.qe-bar-in{max-width:780px;margin:0 auto;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:flex-end}
+.qe-note{flex:1 1 220px;font-size:13px;color:#cfc8c0}
+.qe-bar .status{color:#ffd75e}.qe-bar .status.err{color:#ff8a80}
+.qe-bar .chip{background:transparent;color:#fff;border-color:#5a524c}
+.qe-on .stage{padding-bottom:140px}

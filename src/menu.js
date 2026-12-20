@@ -25,7 +25,8 @@ function sanitizeMenu(m) {
         price: num(it.price),
         price_text: str(it.price_text, 80),
         options: bi(it.options, 400),
-        tags: (Array.isArray(it.tags) ? it.tags : []).filter(t => TAGS.has(t))
+        tags: (Array.isArray(it.tags) ? it.tags : []).filter(t => TAGS.has(t)),
+        ...(it.soldout === true ? { soldout: true } : {})
       };
       if (!isEmpty(item.name)) sec.items.push(item);
     }

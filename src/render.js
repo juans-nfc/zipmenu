@@ -185,8 +185,8 @@ function reviewPage({ draft, restaurant }) {
 // ---------- Public menu page ----------
 function menuPage({ r, menu, lang, template, qr = '', reviews = { rows: [], count: 0, avg: null }, me = null }) {
   const L = {
-    en: { spicy: 'Spicy', veg: 'Vegetarian', vegan: 'Vegan', gf: 'Gluten-free', new: 'New', popular: 'Popular', switch: 'Español', verified: 'Menu verified by owner', diner: 'Menu added by a diner', updated: 'Updated', claim: 'Own this restaurant? Claim it', update: 'Upload a newer menu', prices: 'Prices may have changed — confirm with the restaurant.', share: 'Share', shareTitle: 'Share this menu', scanPhone: 'Scan to open on your phone', scanNear: 'Show this to someone nearby — they scan it with their camera', copy: 'Copy link', copied: 'Link copied', dlqr: 'Download QR', poster: 'Print a QR poster', close: 'Close', noMenu: 'No menu here yet', noMenuText: 'Be the first to add it — snap a photo of the menu and it’s online in a minute.', addMenu: 'Add this menu', reviewsTitle: 'Reviews', write: 'Write a review', edit: 'Edit your review', yourName: 'Name to show', yourReview: 'What did you order? How was it?', post: 'Post review', del: 'Delete my review', verifiedPhone: 'Verified phone', ownerReply: 'Reply from the owner', reply: 'Reply', saveReply: 'Save reply', noReviews: 'No reviews yet.', verifyToReview: 'Verify your phone to write a review', ownerBar: 'You manage this restaurant.', manage: 'Owner tools', ownerNoReview: 'Owners can reply to reviews below.', rateLabel: 'Your rating', visit: 'Visit', web_src: 'Menu from the restaurant’s website:', directions: 'Directions', phone: 'Phone', call: 'Call', hours: 'Hours', web: 'Website' },
-    es: { noMenu: 'Todavía no hay menú', noMenuText: 'Sea el primero en agregarlo: tome una foto del menú y estará en línea en un minuto.', addMenu: 'Agregar este menú', reviewsTitle: 'Reseñas', write: 'Escribir una reseña', edit: 'Editar su reseña', yourName: 'Nombre a mostrar', yourReview: '¿Qué pidió? ¿Cómo estuvo?', post: 'Publicar reseña', del: 'Borrar mi reseña', verifiedPhone: 'Teléfono verificado', ownerReply: 'Respuesta del dueño', reply: 'Responder', saveReply: 'Guardar respuesta', noReviews: 'Todavía no hay reseñas.', verifyToReview: 'Verifique su teléfono para escribir una reseña', ownerBar: 'Usted administra este restaurante.', manage: 'Herramientas del dueño', ownerNoReview: 'Los dueños pueden responder a las reseñas abajo.', rateLabel: 'Su calificación', share: 'Compartir', shareTitle: 'Compartir este menú', scanPhone: 'Escanee para abrirlo en su teléfono', scanNear: 'Muéstrelo a alguien cerca: lo escanea con su cámara', copy: 'Copiar enlace', copied: 'Enlace copiado', dlqr: 'Descargar QR', poster: 'Imprimir póster QR', close: 'Cerrar', visit: 'Visítenos', web_src: 'Menú del sitio web del restaurante:', directions: 'Cómo llegar', phone: 'Teléfono', call: 'Llamar', hours: 'Horario', web: 'Sitio web', spicy: 'Picante', veg: 'Vegetariano', vegan: 'Vegano', gf: 'Sin gluten', new: 'Nuevo', popular: 'Popular', switch: 'English', verified: 'Menú verificado por el dueño', diner: 'Menú agregado por un cliente', updated: 'Actualizado', claim: '¿Es su restaurante? Reclámelo', update: 'Subir un menú más reciente', prices: 'Los precios pueden cambiar — confirme con el restaurante.' }
+    en: { spicy: 'Spicy', veg: 'Vegetarian', vegan: 'Vegan', gf: 'Gluten-free', new: 'New', popular: 'Popular', switch: 'Español', verified: 'Menu verified by owner', diner: 'Menu added by a diner', updated: 'Updated', claim: 'Own this restaurant? Claim it', update: 'Upload a newer menu', prices: 'Prices may have changed — confirm with the restaurant.', share: 'Share', shareTitle: 'Share this menu', scanPhone: 'Scan to open on your phone', scanNear: 'Show this to someone nearby — they scan it with their camera', copy: 'Copy link', copied: 'Link copied', dlqr: 'Download QR', poster: 'Print a QR poster', close: 'Close', soldout: 'Sold out', quickEdit: 'Quick edit', noMenu: 'No menu here yet', noMenuText: 'Be the first to add it — snap a photo of the menu and it’s online in a minute.', addMenu: 'Add this menu', reviewsTitle: 'Reviews', write: 'Write a review', edit: 'Edit your review', yourName: 'Name to show', yourReview: 'What did you order? How was it?', post: 'Post review', del: 'Delete my review', verifiedPhone: 'Verified phone', ownerReply: 'Reply from the owner', reply: 'Reply', saveReply: 'Save reply', noReviews: 'No reviews yet.', verifyToReview: 'Verify your phone to write a review', ownerBar: 'You manage this restaurant.', manage: 'Owner tools', ownerNoReview: 'Owners can reply to reviews below.', rateLabel: 'Your rating', visit: 'Visit', web_src: 'Menu from the restaurant’s website:', directions: 'Directions', phone: 'Phone', call: 'Call', hours: 'Hours', web: 'Website' },
+    es: { soldout: 'Agotado', quickEdit: 'Edición rápida', noMenu: 'Todavía no hay menú', noMenuText: 'Sea el primero en agregarlo: tome una foto del menú y estará en línea en un minuto.', addMenu: 'Agregar este menú', reviewsTitle: 'Reseñas', write: 'Escribir una reseña', edit: 'Editar su reseña', yourName: 'Nombre a mostrar', yourReview: '¿Qué pidió? ¿Cómo estuvo?', post: 'Publicar reseña', del: 'Borrar mi reseña', verifiedPhone: 'Teléfono verificado', ownerReply: 'Respuesta del dueño', reply: 'Responder', saveReply: 'Guardar respuesta', noReviews: 'Todavía no hay reseñas.', verifyToReview: 'Verifique su teléfono para escribir una reseña', ownerBar: 'Usted administra este restaurante.', manage: 'Herramientas del dueño', ownerNoReview: 'Los dueños pueden responder a las reseñas abajo.', rateLabel: 'Su calificación', share: 'Compartir', shareTitle: 'Compartir este menú', scanPhone: 'Escanee para abrirlo en su teléfono', scanNear: 'Muéstrelo a alguien cerca: lo escanea con su cámara', copy: 'Copiar enlace', copied: 'Enlace copiado', dlqr: 'Descargar QR', poster: 'Imprimir póster QR', close: 'Cerrar', visit: 'Visítenos', web_src: 'Menú del sitio web del restaurante:', directions: 'Cómo llegar', phone: 'Teléfono', call: 'Llamar', hours: 'Horario', web: 'Sitio web', spicy: 'Picante', veg: 'Vegetariano', vegan: 'Vegano', gf: 'Sin gluten', new: 'Nuevo', popular: 'Popular', switch: 'English', verified: 'Menú verificado por el dueño', diner: 'Menú agregado por un cliente', updated: 'Actualizado', claim: '¿Es su restaurante? Reclámelo', update: 'Subir un menú más reciente', prices: 'Los precios pueden cambiar — confirme con el restaurante.' }
   }[lang];
   const url = restaurantUrl(r);
   const other = lang === 'es' ? 'en' : 'es';
@@ -204,6 +204,7 @@ function menuPage({ r, menu, lang, template, qr = '', reviews = { rows: [], coun
       const inner = `<span class="row"><span class="nm">${esc(tr(it.name, lang))}${tags ? `<span class="tags">${tags}</span>` : ''}</span><span class="dots"></span><span class="pr">${esc(price)}</span></span>
         ${tr(it.desc, lang) ? `<span class="ds">${esc(tr(it.desc, lang))}</span>` : ''}
         ${tr(it.options, lang) ? `<span class="opts">${esc(tr(it.options, lang))}</span>` : ''}`;
+      if (it.soldout) return `<div class="item soldout">${inner.replace('<span class="dots">', `<span class="tg so">${L.soldout}</span><span class="dots">`)}</div>`;
       return orders
         ? `<button class="item" data-i="${esc(it.id)}" data-n="${esc(tr(it.name, lang))}" data-p="${it.price ?? ''}">${inner}<span class="qty"></span></button>`
         : `<div class="item">${inner}</div>`;
@@ -233,7 +234,8 @@ function menuPage({ r, menu, lang, template, qr = '', reviews = { rows: [], coun
     body: `<main class="stage">
   <p class="crumbs"><a href="/?state=${r.state}">${esc(STATES[r.state] || r.state.toUpperCase())}</a> › <a href="/${r.state}/${r.city_slug}">${esc(r.city)}</a> › <a href="?lang=${other}${template !== r.template ? '&t=' + template : ''}" hreflang="${other}">${L.switch}</a>
     <button type="button" class="qr-btn" id="qrOpen" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM18 18h3v3h-3zM18 14h3v2M14 18h2v3" fill="none" stroke="currentColor" stroke-width="2"/></svg>${L.share}</button></p>
-  ${me?.isOwner ? `<div class="owner-bar"><span>✓ ${L.ownerBar}</span><a class="btn" href="/owner/${r.id}">${L.manage}</a></div>` : ''}
+  ${me?.isOwner ? `<div class="owner-bar"><span>✓ ${L.ownerBar}</span><span class="ob-act"><button type="button" class="btn" id="qeToggle">✏️ ${L.quickEdit}</button><a class="chip" href="/owner/${r.id}">${L.manage}</a></span></div>
+  <script id="qeData" type="application/json">${jsonForScript({ id: r.id, lang, sections: menu?.data.sections || [] })}</script>` : ''}
   <article class="menu t-${esc(template)}" ${orders ? `data-sms="${esc(r.sms_number)}" data-phone="${esc(r.phone || r.sms_number)}" data-lang="${lang}"` : ''}>
     <header class="m-head"><h2>${esc(r.name)}</h2>
       ${tr(r.tagline, lang) ? `<p class="m-tag">${esc(tr(r.tagline, lang))}</p>` : ''}
@@ -271,7 +273,7 @@ function menuPage({ r, menu, lang, template, qr = '', reviews = { rows: [], coun
   <button type="button" class="btn" id="qrClose">${L.close}</button></div>
 </div>
 ${orders ? `<div class="cart" id="cart"><div class="cart-in"><div class="cart-sum" id="sum"></div><div class="cart-act"><button id="clear" type="button">✕</button><a id="text" href="#">Text order</a></div></div></div>` : ''}`,
-    scripts: ['/static/share.js?v=${V}', '/static/reviews.js?v=${V}', ...(orders ? ['/static/order.js'] : [])]
+    scripts: ['/static/share.js', '/static/reviews.js', ...(orders ? ['/static/order.js'] : []), ...(me?.isOwner ? ['/static/owner-edit.js'] : [])]
   });
 }
 
@@ -371,7 +373,7 @@ function ownersPage({ q, rows }) {
     <li><b>Verify your mobile number</b> with a text code, so we know who you are.</li>
     <li><b>We call your restaurant's listed phone</b> (or text it, if it's a mobile) with a 6-digit code. Enter it and the page is yours.</li>
   </ol>
-  <p class="muted">Phone number on the listing wrong, or can't take a call at the restaurant? Email <b>${esc(process.env.ADMIN_EMAIL || 'hello@zipmenu.com')}</b> and we'll verify you another way.</p>
+  <p class="muted">Phone number on the listing wrong, or can't take a call at the restaurant? Email <b>${esc(process.env.ADMIN_EMAIL || 'admin@zipmenu.com')}</b> and we'll verify you another way.</p>
 </section>`
   });
 }
@@ -419,8 +421,8 @@ function ownerPage({ r, stats }) {
   </div>
 
   <div class="panel"><h2>Menu</h2>
-    <p class="muted">Edit items and prices in the editor, or upload new photos and let the AI read them again.</p>
-    <div class="row-btns"><button class="btn" id="editMenu">Edit menu</button><a class="ghost" href="/add?r=${r.id}">Upload new photos</a><a class="ghost" href="${restaurantUrl(r)}/poster" target="_blank">Print QR poster</a></div>
+    <p class="muted"><b>Quick edit</b> changes prices, names, descriptions and sold-out dishes right on your menu page. Use the full editor for bigger changes, or upload new photos to start fresh.</p>
+    <div class="row-btns"><a class="btn" href="${restaurantUrl(r)}?edit=1">✏️ Quick edit</a><button class="ghost" id="editMenu">Full editor</button><a class="ghost" href="/add?r=${r.id}">Upload new photos</a><a class="ghost" href="${restaurantUrl(r)}/poster" target="_blank">Print QR poster</a></div>
   </div>
 
   <form class="panel" id="settings"><h2>Look &amp; ordering</h2>
