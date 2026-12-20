@@ -9,6 +9,18 @@
   };
   const sayer = el => (t, err) => { el.textContent = t; el.classList.toggle('err', !!err); };
 
+  // ---------- Claim request (checked by a person) ----------
+  const request = $('claimRequest');
+  if (request) {
+    const say = sayer($('crStatus'));
+    request.addEventListener('submit', async e => {
+      e.preventDefault();
+      say('Sending…');
+      try { await post(`/api/claim/${request.dataset.id}/request`, { note: $('crNote').value }); location.reload(); }
+      catch (err) { say(err.message, true); }
+    });
+  }
+
   // ---------- Claim ----------
   const claim = $('claimForm');
   if (claim) {

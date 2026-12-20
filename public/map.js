@@ -8,7 +8,7 @@
   const fmt = d => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const PIN = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 45s15-14.5 15-26a15 15 0 0 0-30 0c0 11.5 15 26 15 26z" fill="#e8461e" stroke="#fff" stroke-width="2.5"/><path d="M17.5 12.5h13l-13 13h13" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-  let map, layer, markers = new Map(), quiet = true, userTouched = false;
+  let map, layer, meDot = null, markers = new Map(), quiet = true, userTouched = false;
 
   // ----- list / map toggle (phones) -----
   function setView(v) {
@@ -106,13 +106,14 @@
       const res = await fetch('/api/map?' + p);
       const out = await res.json();
       // Nothing close by: zoom out a little and look again (up to twice)
-      if (!out.rows.length && widen < 2) { quiet = true; map.setZoom(map.getZoom() - 2); setTimeout(() => { quiet = false; }, 400); return searchArea(widen + 1); }
+      // (not animated: an animated zoom changes the map's bounds only after it finishes, so the next search would repeat the same area)
+      if (!out.rows.length && widen < 2) { quiet = true; map.setZoom(map.getZoom() - 2, { animate: false }); setTimeout(() => { quiet = false; }, 400); return searchArea(widen + 1); }
       draw(out.rows, false); cards(out.rows);
       areaBtn.hidden = true;
     } catch { areaBtn.textContent = 'Try again'; }
     finally { areaBtn.disabled = false; if (areaBtn.textContent === 'Searching…') areaBtn.textContent = 'Search this area'; }
   }
-  areaBtn.addEventListener('click', searchArea);
+  areaBtn.addEventListener('click', () => searchArea(2));   // a hand-picked area is searched as is, without zooming out
 
   // ----- near me -----
   $('near').addEventListener('click', () => {
@@ -129,7 +130,8 @@
         quiet = true;
         map.once('moveend', () => { setTimeout(() => { quiet = false; }, 300); searchArea(); });
         map.setView([pos.coords.latitude, pos.coords.longitude], 13, { animate: false });
-        L.circleMarker([pos.coords.latitude, pos.coords.longitude], { radius: 7, color: '#fff', weight: 3, fillColor: '#2f6fed', fillOpacity: 1 }).addTo(map);
+        if (meDot) meDot.remove();
+        meDot = L.circleMarker([pos.coords.latitude, pos.coords.longitude], { radius: 7, color: '#fff', weight: 3, fillColor: '#2f6fed', fillOpacity: 1 }).addTo(map);
       });
     }, () => { btn.textContent = 'Location blocked'; setTimeout(() => btn.textContent = 'Near me', 2500); }, { timeout: 10000, maximumAge: 60000 });
   });

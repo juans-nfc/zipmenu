@@ -5,12 +5,14 @@ const FONTS = 'https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=
 const SITE = process.env.PUBLIC_URL || 'https://zipmenu.com';
 // Changes on every deploy/restart, so browsers fetch fresh CSS/JS after an update
 const V = Date.now().toString(36);
+const TURNSTILE_SITE_KEY = process.env.TURNSTILE_SITE_KEY || '';
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@zipmenu.com';
 const jsonForScript = o => JSON.stringify(o).replace(/</g, '\\u003c');
 
 const PIN = `<svg class="pin" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 45s15-14.5 15-26a15 15 0 0 0-30 0c0 11.5 15 26 15 26z" fill="#e8461e"/><path d="M17.5 12.5h13l-13 13h13" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const LOGO = `<a class="logo" href="/" aria-label="ZipMenu home">${PIN}<span><b>zip</b>menu</span></a>`;
 
-function page({ title, desc = '', body, lang = 'en', head = '', canonical = '', scripts = [], bodyClass = '' }) {
+function page({ title, desc = '', body, lang = 'en', head = '', canonical = '', scripts = [], bodyClass = '', noindex = false }) {
   return `<!DOCTYPE html>
 <html lang="${lang}">
 <head>
@@ -19,7 +21,7 @@ function page({ title, desc = '', body, lang = 'en', head = '', canonical = '', 
 <title>${esc(title)}</title>
 ${desc ? `<meta name="description" content="${esc(desc)}">` : ''}
 ${canonical ? `<link rel="canonical" href="${esc(SITE + canonical)}">` : ''}
-<meta name="theme-color" content="#17110e">
+${noindex ? '<meta name="robots" content="noindex, nofollow">' : ''}<meta name="theme-color" content="#17110e">
 <meta property="og:site_name" content="ZipMenu"><meta property="og:title" content="${esc(title)}">
 ${desc ? `<meta property="og:description" content="${esc(desc)}">` : ''}<meta property="og:image" content="${esc(SITE)}/static/icon-512.png">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="icon" href="/static/favicon-32.png" sizes="32x32">
@@ -35,7 +37,8 @@ ${head}
 ${body}
 <footer class="foot"><div class="foot-in">
   <div>${LOGO}<p>Free menus for small, local restaurants. Uploaded by diners and owners — prices may change.</p></div>
-  <nav><a href="/">Directory</a><a href="/add">Add a menu</a><a href="/owners">For restaurant owners</a></nav>
+  <nav><a href="/">Directory</a><a href="/add">Add a menu</a><a href="/owners">For restaurant owners</a>
+    <a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/content-policy">Content policy</a><a href="/account">Your data</a></nav>
 </div></footer>
 ${scripts.map(s => `<script src="${s}${s.includes('?') ? '' : '?v=' + V}" defer></script>`).join('')}
 </body>
@@ -58,7 +61,7 @@ const hue = s => [...String(s).toLowerCase()].reduce((a, c) => (a * 31 + c.charC
 function directory({ rows, filters, cities, cuisines, heading }) {
   const f = filters;
   const stateOpts = Object.entries(STATES).map(([k, v]) => `<option value="${k}"${f.state === k ? ' selected' : ''}>${esc(v)}</option>`).join('');
-  const cityOpts = cities.map(c => `<option value="${esc(c.city_slug)}"${f.city === c.city_slug ? ' selected' : ''}>${esc(c.city)}, ${esc(c.state.toUpperCase())}</option>`).join('');
+  const cityOpts = cities.map(c => `<option value="${esc(c.state + '/' + c.city_slug)}"${f.city === c.city_slug && (!f.state || f.state === c.state) ? ' selected' : ''}>${esc(c.city)}, ${esc(c.state.toUpperCase())}</option>`).join('');
   const cuisineOpts = cuisines.map(c => `<option value="${esc(c)}"${f.cuisine === c ? ' selected' : ''}>${esc(c[0].toUpperCase() + c.slice(1))}</option>`).join('');
   const points = rows.filter(r => r.lat != null);
   const filtered = f.q || f.state || f.city || f.cuisine;
@@ -98,7 +101,7 @@ function directory({ rows, filters, cities, cuisines, heading }) {
   </div>
 </section>
 <script id="points" type="application/json">${jsonForScript({ rows: points, filters: f, cartoKey: process.env.CARTO_KEY || '' })}</script>`,
-    scripts: ['/static/map.js?v=${V}']
+    scripts: ['/static/map.js']
   });
 }
 
@@ -110,8 +113,9 @@ function addPage({ restaurant, phone, next = '' }) {
     <p class="muted">To keep ZipMenu free of spam, everyone who adds a menu confirms a mobile number once. We never show it or share it.</p>
     <div id="vStep1">
       <label><span>Mobile number</span><input id="vPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(509) 555-0142" maxlength="20" required></label>
+      ${TURNSTILE_SITE_KEY ? `<div id="vHuman" data-sitekey="${esc(TURNSTILE_SITE_KEY)}"></div>` : ''}
       <button class="btn big" id="vSend" type="submit">Text me a code</button>
-      <p class="fine">We'll send one text with a 6-digit code. Message and data rates may apply. Reply STOP to opt out.</p>
+      <p class="fine">We'll send one text with a 6-digit code. Message and data rates may apply. Reply STOP to opt out. By continuing you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
     </div>
     <div id="vStep2" hidden>
       <p>We texted a code to <b id="vMasked"></b>. <button type="button" class="link" id="vChange">Change number</button></p>
@@ -142,13 +146,14 @@ function addPage({ restaurant, phone, next = '' }) {
   </form>`;
   return page({
     title: 'Add a menu — ZipMenu',
+    noindex: !!next,
     body: `<section class="wrap narrow">
   ${next && !phone ? `<h1>Verify your mobile number</h1><p class="muted">Reviews, publishing and claiming a restaurant need a verified number. It takes a minute and you stay verified for 30 days.</p>${verify}` : `
   <h1>${restaurant ? `Update the menu for ${esc(restaurant.name)}` : 'Add a menu'}</h1>
   <p class="muted">Take a photo of each page of the menu. Our AI reads it, then you check it before it goes live.</p>
   ${phone ? upload : verify}`}
 </section>`,
-    scripts: ['/static/add.js?v=${V}']
+    scripts: [...(TURNSTILE_SITE_KEY ? ['https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'] : []), '/static/add.js']
   });
 }
 
@@ -172,6 +177,7 @@ function reviewPage({ draft, restaurant }) {
   };
   return page({
     title: 'Check the menu — ZipMenu',
+    noindex: true,
     body: `<section class="wrap">
   <h1>Check the menu</h1>
   <p class="muted">Fix anything the AI misread, then publish. Compare against your photos below.</p>
@@ -185,8 +191,8 @@ function reviewPage({ draft, restaurant }) {
 // ---------- Public menu page ----------
 function menuPage({ r, menu, lang, template, qr = '', reviews = { rows: [], count: 0, avg: null }, me = null }) {
   const L = {
-    en: { spicy: 'Spicy', veg: 'Vegetarian', vegan: 'Vegan', gf: 'Gluten-free', new: 'New', popular: 'Popular', switch: 'Español', verified: 'Menu verified by owner', diner: 'Menu added by a diner', updated: 'Updated', claim: 'Own this restaurant? Claim it', update: 'Upload a newer menu', prices: 'Prices may have changed — confirm with the restaurant.', share: 'Share', shareTitle: 'Share this menu', scanPhone: 'Scan to open on your phone', scanNear: 'Show this to someone nearby — they scan it with their camera', copy: 'Copy link', copied: 'Link copied', dlqr: 'Download QR', poster: 'Print a QR poster', close: 'Close', soldout: 'Sold out', quickEdit: 'Quick edit', noMenu: 'No menu here yet', noMenuText: 'Be the first to add it — snap a photo of the menu and it’s online in a minute.', addMenu: 'Add this menu', reviewsTitle: 'Reviews', write: 'Write a review', edit: 'Edit your review', yourName: 'Name to show', yourReview: 'What did you order? How was it?', post: 'Post review', del: 'Delete my review', verifiedPhone: 'Verified phone', ownerReply: 'Reply from the owner', reply: 'Reply', saveReply: 'Save reply', noReviews: 'No reviews yet.', verifyToReview: 'Verify your phone to write a review', ownerBar: 'You manage this restaurant.', manage: 'Owner tools', ownerNoReview: 'Owners can reply to reviews below.', rateLabel: 'Your rating', visit: 'Visit', web_src: 'Menu from the restaurant’s website:', directions: 'Directions', phone: 'Phone', call: 'Call', hours: 'Hours', web: 'Website' },
-    es: { soldout: 'Agotado', quickEdit: 'Edición rápida', noMenu: 'Todavía no hay menú', noMenuText: 'Sea el primero en agregarlo: tome una foto del menú y estará en línea en un minuto.', addMenu: 'Agregar este menú', reviewsTitle: 'Reseñas', write: 'Escribir una reseña', edit: 'Editar su reseña', yourName: 'Nombre a mostrar', yourReview: '¿Qué pidió? ¿Cómo estuvo?', post: 'Publicar reseña', del: 'Borrar mi reseña', verifiedPhone: 'Teléfono verificado', ownerReply: 'Respuesta del dueño', reply: 'Responder', saveReply: 'Guardar respuesta', noReviews: 'Todavía no hay reseñas.', verifyToReview: 'Verifique su teléfono para escribir una reseña', ownerBar: 'Usted administra este restaurante.', manage: 'Herramientas del dueño', ownerNoReview: 'Los dueños pueden responder a las reseñas abajo.', rateLabel: 'Su calificación', share: 'Compartir', shareTitle: 'Compartir este menú', scanPhone: 'Escanee para abrirlo en su teléfono', scanNear: 'Muéstrelo a alguien cerca: lo escanea con su cámara', copy: 'Copiar enlace', copied: 'Enlace copiado', dlqr: 'Descargar QR', poster: 'Imprimir póster QR', close: 'Cerrar', visit: 'Visítenos', web_src: 'Menú del sitio web del restaurante:', directions: 'Cómo llegar', phone: 'Teléfono', call: 'Llamar', hours: 'Horario', web: 'Sitio web', spicy: 'Picante', veg: 'Vegetariano', vegan: 'Vegano', gf: 'Sin gluten', new: 'Nuevo', popular: 'Popular', switch: 'English', verified: 'Menú verificado por el dueño', diner: 'Menú agregado por un cliente', updated: 'Actualizado', claim: '¿Es su restaurante? Reclámelo', update: 'Subir un menú más reciente', prices: 'Los precios pueden cambiar — confirme con el restaurante.' }
+    en: { spicy: 'Spicy', veg: 'Vegetarian', vegan: 'Vegan', gf: 'Gluten-free', new: 'New', popular: 'Popular', switch: 'Español', verified: 'Menu verified by owner', diner: 'Menu added by a diner', updated: 'Updated', claim: 'Own this restaurant? Claim it', update: 'Upload a newer menu', prices: 'Prices may have changed — confirm with the restaurant.', share: 'Share', shareTitle: 'Share this menu', scanPhone: 'Scan to open on your phone', scanNear: 'Show this to someone nearby — they scan it with their camera', copy: 'Copy link', copied: 'Link copied', dlqr: 'Download QR', poster: 'Print a QR poster', close: 'Close', soldout: 'Sold out', quickEdit: 'Quick edit', noMenu: 'No menu here yet', noMenuText: 'Be the first to add it — snap a photo of the menu and it’s online in a minute.', addMenu: 'Add this menu', reviewsTitle: 'Reviews', write: 'Write a review', edit: 'Edit your review', yourName: 'Name to show', yourReview: 'What did you order? How was it?', post: 'Post review', del: 'Delete my review', report: 'Report a problem', reportReview: 'Report', unclaimed: 'Unclaimed listing — details come from diners and public sources.', removal: 'Own this place and want it changed or removed?', removalLink: 'Tell us', remove: 'Remove one', add: 'Add one', verifiedPhone: 'Verified phone', ownerReply: 'Reply from the owner', reply: 'Reply', saveReply: 'Save reply', noReviews: 'No reviews yet.', verifyToReview: 'Verify your phone to write a review', ownerBar: 'You manage this restaurant.', manage: 'Owner tools', ownerNoReview: 'Owners can reply to reviews below.', rateLabel: 'Your rating', visit: 'Visit', web_src: 'Menu from the restaurant’s website:', directions: 'Directions', phone: 'Phone', call: 'Call', hours: 'Hours', web: 'Website' },
+    es: { soldout: 'Agotado', quickEdit: 'Edición rápida', noMenu: 'Todavía no hay menú', noMenuText: 'Sea el primero en agregarlo: tome una foto del menú y estará en línea en un minuto.', addMenu: 'Agregar este menú', reviewsTitle: 'Reseñas', write: 'Escribir una reseña', edit: 'Editar su reseña', yourName: 'Nombre a mostrar', yourReview: '¿Qué pidió? ¿Cómo estuvo?', post: 'Publicar reseña', del: 'Borrar mi reseña', report: 'Reportar un problema', reportReview: 'Reportar', unclaimed: 'Listado sin reclamar: los datos vienen de clientes y fuentes públicas.', removal: '¿Es su negocio y quiere cambiarlo o quitarlo?', removalLink: 'Avísenos', remove: 'Quitar uno', add: 'Agregar uno', verifiedPhone: 'Teléfono verificado', ownerReply: 'Respuesta del dueño', reply: 'Responder', saveReply: 'Guardar respuesta', noReviews: 'Todavía no hay reseñas.', verifyToReview: 'Verifique su teléfono para escribir una reseña', ownerBar: 'Usted administra este restaurante.', manage: 'Herramientas del dueño', ownerNoReview: 'Los dueños pueden responder a las reseñas abajo.', rateLabel: 'Su calificación', share: 'Compartir', shareTitle: 'Compartir este menú', scanPhone: 'Escanee para abrirlo en su teléfono', scanNear: 'Muéstrelo a alguien cerca: lo escanea con su cámara', copy: 'Copiar enlace', copied: 'Enlace copiado', dlqr: 'Descargar QR', poster: 'Imprimir póster QR', close: 'Cerrar', visit: 'Visítenos', web_src: 'Menú del sitio web del restaurante:', directions: 'Cómo llegar', phone: 'Teléfono', call: 'Llamar', hours: 'Horario', web: 'Sitio web', spicy: 'Picante', veg: 'Vegetariano', vegan: 'Vegano', gf: 'Sin gluten', new: 'Nuevo', popular: 'Popular', switch: 'English', verified: 'Menú verificado por el dueño', diner: 'Menú agregado por un cliente', updated: 'Actualizado', claim: '¿Es su restaurante? Reclámelo', update: 'Subir un menú más reciente', prices: 'Los precios pueden cambiar — confirme con el restaurante.' }
   }[lang];
   const url = restaurantUrl(r);
   const other = lang === 'es' ? 'en' : 'es';
@@ -252,9 +258,10 @@ function menuPage({ r, menu, lang, template, qr = '', reviews = { rows: [], coun
         ${r.website ? `<div><b>${L.web}</b><a href="https://${esc(r.website)}" rel="noopener nofollow">${esc(r.website)}</a></div>` : ''}
       </div>
     </section>
-    ${!menu ? '' : `<footer class="m-foot">${r.claimed ? '✓ ' + L.verified : menu.source === 'web' && menu.source_url ? `${L.web_src} <a href="${esc(menu.source_url)}" rel="nofollow noopener">${esc(new URL(menu.source_url).hostname.replace(/^www\./, ''))}</a>` : L.diner} · ${L.updated} ${esc(updated)}<br>${L.prices}</footer>`}
+    ${!menu ? '' : `<footer class="m-foot">${menu.source === 'owner' && r.claimed ? '✓ ' + L.verified : menu.source === 'web' && menu.source_url ? `${L.web_src} <a href="${esc(menu.source_url)}" rel="nofollow noopener">${esc(hostOf(menu.source_url))}</a>` : L.diner} · ${L.updated} ${esc(updated)}<br>${L.prices} · <a href="/report?r=${r.id}" rel="nofollow">${L.report}</a></footer>`}
   </article>
   <p class="after">${menu && (!r.menu_locked || me?.isOwner) ? `<a href="/add?r=${r.id}">${L.update}</a>` : ''}${r.claimed ? '' : `${menu ? ' · ' : ''}<a href="/claim/${r.id}">${L.claim}</a>`}</p>
+  ${r.claimed ? '' : `<p class="after fine-note">${L.unclaimed} ${L.removal} <a href="/report?r=${r.id}&kind=removal" rel="nofollow">${L.removalLink}</a>.</p>`}
   ${reviewsBlock({ r, reviews, me, L, lang, url })}
   <aside class="share" aria-label="${L.shareTitle}" data-url="${esc(SITE + url)}" data-title="${esc(r.name)}" data-copied="${L.copied}">
     <h3>${L.shareTitle}</h3>
@@ -272,11 +279,12 @@ function menuPage({ r, menu, lang, template, qr = '', reviews = { rows: [], coun
   <div class="qr-full-in"><b>${esc(r.name)}</b><div class="qr-full-code">${qr}</div><p>${L.scanNear}</p>
   <button type="button" class="btn" id="qrClose">${L.close}</button></div>
 </div>
-${orders ? `<div class="cart" id="cart"><div class="cart-in"><div class="cart-sum" id="sum"></div><div class="cart-act"><button id="clear" type="button">✕</button><a id="text" href="#">Text order</a></div></div></div>` : ''}`,
+${orders ? `<div class="cart" id="cart" data-remove="${L.remove}" data-add="${L.add}"><div class="cart-in"><div class="cart-lines" id="lines"></div><div class="cart-sum" id="sum"></div><div class="cart-act"><button id="clear" type="button">✕</button><a id="text" href="#">Text order</a></div></div></div>` : ''}`,
     scripts: ['/static/share.js', '/static/reviews.js', ...(orders ? ['/static/order.js'] : []), ...(me?.isOwner ? ['/static/owner-edit.js'] : [])]
   });
 }
 
+const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return 'website'; } };
 const stars = n => `<span class="stars" aria-label="${n} of 5 stars">${'★'.repeat(Math.round(n))}<span class="off">${'★'.repeat(5 - Math.round(n))}</span></span>`;
 
 function reviewsBlock({ r, reviews, me, L, lang, url }) {
@@ -294,7 +302,7 @@ function reviewsBlock({ r, reviews, me, L, lang, url }) {
         <div class="rv-act"><button class="btn">${L.post}</button>${mine ? `<button type="button" class="link" id="rvDelete">${L.del}</button>` : ''}<span class="status" id="rvStatus" role="status"></span></div>
       </form>`;
   const list = reviews.rows.map(x => `<article class="rv">
-      <header>${stars(x.rating)} <b>${esc(x.display_name)}</b> <span class="ok">✓ ${L.verifiedPhone}</span> <time>${fmt(x.created_at)}</time></header>
+      <header>${stars(x.rating)} <b>${esc(x.display_name)}</b> <span class="ok">✓ ${L.verifiedPhone}</span> <time>${fmt(x.created_at)}</time> <a class="rv-report" href="/report?r=${r.id}&review=${x.id}" rel="nofollow">${L.reportReview}</a></header>
       ${x.body ? `<p>${esc(x.body)}</p>` : ''}
       ${x.owner_reply ? `<div class="rv-reply"><b>${L.ownerReply}</b><p>${esc(x.owner_reply)}</p></div>` : ''}
       ${me?.isOwner ? `<form class="rv-replyform" data-rid="${x.id}"><textarea maxlength="1000" rows="2" placeholder="${L.reply}…">${esc(x.owner_reply || '')}</textarea><button class="chip">${L.saveReply}</button></form>` : ''}
@@ -323,7 +331,7 @@ h1{font:800 44px/1.05 Manrope,sans-serif;letter-spacing:-1px;margin:0 0 6px}
 .bar{text-align:center;margin:16px}.bar button{font:700 16px sans-serif;padding:12px 24px;border:0;border-radius:99px;background:#e8461e;color:#fff;cursor:pointer}
 @media print{body{background:#fff}.sheet{margin:0;box-shadow:none;width:auto;min-height:auto}.bar{display:none}}
 </style></head><body>
-<div class="bar"><button onclick="window.print()">Print this poster</button></div>
+<div class="bar"><button id="printBtn">Print this poster</button></div>
 <div class="sheet">
   <h1>${esc(r.name)}</h1>
   <p class="sub">${esc([r.address, r.city].filter(Boolean).join(', '))}</p>
@@ -332,7 +340,7 @@ h1{font:800 44px/1.05 Manrope,sans-serif;letter-spacing:-1px;margin:0 0 6px}
   <p class="cta-es">Escanea para ver el menú</p>
   <p class="url">${esc(url.replace(/^https?:\/\//, ''))}</p>
   <div class="brand">${PIN}<span><b>zip</b>menu</span></div>
-</div></body></html>`;
+</div><script src="/static/poster.js?v=${V}" defer></script></body></html>`;
 }
 
 // ---------- For restaurant owners ----------
@@ -371,22 +379,30 @@ function ownersPage({ q, rows }) {
   <ol class="steps">
     <li><b>Find your restaurant</b> above. Not listed? <a href="/add">Add your menu</a> first; it takes a minute.</li>
     <li><b>Verify your mobile number</b> with a text code, so we know who you are.</li>
-    <li><b>We call your restaurant's listed phone</b> (or text it, if it's a mobile) with a 6-digit code. Enter it and the page is yours.</li>
+    <li><b>We call your restaurant's listed phone</b> (or text it, if it's a mobile) with a 6-digit code. Enter it and the page is yours. If you added the restaurant yourself, or we have no phone on file, you send a short request instead and we confirm it by hand, usually within a day.</li>
   </ol>
-  <p class="muted">Phone number on the listing wrong, or can't take a call at the restaurant? Email <b>${esc(process.env.ADMIN_EMAIL || 'admin@zipmenu.com')}</b> and we'll verify you another way.</p>
+  <p class="muted">Phone number on the listing wrong, or can't take a call at the restaurant? Use the claim request on the restaurant's claim page, or email <b>${esc(ADMIN_EMAIL)}</b>.</p>
 </section>`
   });
 }
 
 // ---------- Claim ----------
-function claimPage({ r, maskedPhone, blocked, admin }) {
-  return page({
-    title: `Claim ${r.name} — ZipMenu`,
-    body: `<section class="wrap narrow">
-  <h1>Claim ${esc(r.name)}</h1>
-  <p class="muted">Owners can edit the menu, pick a look, turn on text orders, reply to reviews and lock the menu so only they can change it. Free.</p>
-  ${blocked ? `<div class="panel warn"><p>${esc(blocked)}</p><p>If this is your restaurant, email <b>${esc(admin)}</b> from the restaurant's email or website contact and we'll verify you another way.</p></div>` : `
-  <form class="stack-form" id="claimForm" data-id="${r.id}">
+// mode: instant (code to the listing's phone) | request (an admin approves) | pending | claimed
+function claimPage({ r, mode, maskedPhone, admin }) {
+  const intro = `<p class="muted">Owners can edit the menu, pick a look, turn on text orders, reply to reviews and lock the menu so only they can change it. Free.</p>`;
+  const requestForm = (lead) => `<form class="stack-form" id="claimRequest" data-id="${r.id}">
+    <h2>Send a claim request</h2>
+    <p>${lead}</p>
+    <label><span>Your role and how we can confirm it</span><textarea id="crNote" name="note" rows="4" maxlength="600" required placeholder="I'm the owner. Call the restaurant weekdays after 2pm and ask for Maria, or see our Facebook page."></textarea></label>
+    <button class="btn big">Send request</button>
+    <p id="crStatus" class="status" role="status"></p>
+    <p class="fine">We check each request by hand, usually within a day, and may call the restaurant. Questions: ${esc(admin)}.</p>
+  </form>`;
+  const bodies = {
+    claimed: `<div class="panel warn"><p>This restaurant has already been claimed by its owner.</p><p>If that's wrong, email <b>${esc(admin)}</b> and we'll look into it.</p></div>`,
+    pending: `<div class="panel"><h2>Request received</h2><p>Your claim request for <b>${esc(r.name)}</b> is waiting for a quick manual check, usually within a day. This page will take you to your owner tools once it's approved.</p><p class="fine">Questions: ${esc(admin)}.</p></div>`,
+    request: requestForm(`We can't verify <b>${esc(r.name)}</b> automatically, because we have no independently sourced phone number for it. Tell us who you are and we'll confirm it ourselves.`),
+    instant: `<form class="stack-form" id="claimForm" data-id="${r.id}">
     <h2>Prove it's yours</h2>
     <p>We'll send a 6-digit code to the restaurant's public phone number <b>${esc(maskedPhone)}</b>, the one listed for ${esc(r.name)}. Have someone at the restaurant read it to you.</p>
     <div id="cStep1" class="claim-choice">
@@ -399,10 +415,19 @@ function claimPage({ r, maskedPhone, blocked, admin }) {
       <p><button type="button" class="link" id="cAgain">Send another code</button></p>
     </div>
     <p id="cStatus" class="status" role="status"></p>
-    <p class="fine">The number can't be changed on this page. If it's wrong, upload a newer menu that shows the right number, or email ${esc(admin)}.</p>
-  </form>`}
+  </form>
+  <details class="alt-claim"><summary>That number is wrong, or nobody can answer it</summary>
+  ${requestForm('Tell us who you are and how to confirm it, and we will check by hand.')}</details>`
+  };
+  return page({
+    title: `Claim ${r.name} — ZipMenu`,
+    noindex: true,
+    body: `<section class="wrap narrow">
+  <h1>Claim ${esc(r.name)}</h1>
+  ${intro}
+  ${bodies[mode] || bodies.request}
 </section>`,
-    scripts: ['/static/owner.js?v=${V}']
+    scripts: ['/static/owner.js']
   });
 }
 
@@ -412,6 +437,7 @@ function ownerPage({ r, stats }) {
   const f = (label, name, v, attrs = '') => `<label><span>${label}</span><input name="${name}" value="${esc(v || '')}" ${attrs}></label>`;
   return page({
     title: `Owner tools — ${r.name}`,
+    noindex: true,
     body: `<section class="wrap narrow owner" data-id="${r.id}">
   <p class="muted"><a href="${restaurantUrl(r)}">← ${esc(r.name)}</a></p>
   <h1>Owner tools</h1>
@@ -449,12 +475,141 @@ function ownerPage({ r, stats }) {
   <div class="panel"><h2>Reviews</h2><p class="muted">Reply to reviews right on your <a href="${restaurantUrl(r)}#reviews">restaurant page</a>.</p></div>
   <p class="fine"><button class="link" id="release" type="button">Give up ownership of this listing</button></p>
 </section>`,
-    scripts: ['/static/owner.js?v=${V}']
+    scripts: ['/static/owner.js']
   });
 }
+
+// ---------- Report a problem / removal request ----------
+function reportPage({ r, review, kind }) {
+  const kinds = [['menu', 'The menu is wrong or out of date'], ['listing', 'The restaurant details are wrong, or it has closed'], ['removal', 'I represent this restaurant and want it changed or removed']];
+  return page({
+    title: `Report a problem — ${r.name}`,
+    noindex: true,
+    body: `<section class="wrap narrow">
+  <p class="muted"><a href="${restaurantUrl(r)}">← ${esc(r.name)}</a></p>
+  <h1>Report a problem</h1>
+  <form class="stack-form" id="reportForm" data-rid="${r.id}" ${review ? `data-review="${review.id}"` : ''}>
+    ${review ? `<input type="hidden" name="kind" value="review"><div class="panel"><b>Review by ${esc(review.display_name)}</b><p>${esc(review.body || '(no text)')}</p></div>`
+      : `<fieldset class="tpl-pick"><legend>What is this about?</legend>${kinds.map(([k, t]) => `<label class="check"><input type="radio" name="kind" value="${k}"${kind === k ? ' checked' : ''}> ${t}</label>`).join('')}</fieldset>`}
+    <label><span>What's wrong?</span><textarea name="body" rows="4" maxlength="2000" required></textarea></label>
+    <label><span>Phone or email <small>(needed for removal requests, so we can confirm with the restaurant)</small></span><input name="contact" maxlength="200"></label>
+    <button class="btn big">Send report</button>
+    <p id="rpStatus" class="status" role="status"></p>
+    <p class="fine">Reports are read by a person. See the <a href="/content-policy">content policy</a> for what we remove.</p>
+  </form>
+</section>`,
+    scripts: ['/static/report.js']
+  });
+}
+
+// ---------- Your data ----------
+function accountPage({ phone, counts, owned }) {
+  return page({
+    title: 'Your data — ZipMenu',
+    noindex: true,
+    body: `<section class="wrap narrow">
+  <h1>Your data</h1>
+  <div class="panel"><p>You are verified as <b>${esc(phone.masked)}</b>.</p>
+    <p class="muted">Tied to this number: ${+counts.reviews} review${+counts.reviews === 1 ? '' : 's'}, ${+counts.uploads} menu upload${+counts.uploads === 1 ? '' : 's'}${owned.length ? `, and ownership of ${owned.map(o => esc(o.name)).join(', ')}` : ''}.</p>
+    ${phone.isAdmin ? '<p><a class="btn" href="/admin">Admin screen</a></p>' : ''}
+    <p><button class="chip" id="acSignOut" type="button">Sign out on this device</button></p></div>
+  <div class="panel warn"><h2>Delete my data</h2>
+    <p>This removes your phone number, your reviews and any claim requests, and gives up ownership of restaurants you manage. Menus you uploaded stay online, since they describe the restaurant, but are no longer linked to you. This can't be undone.</p>
+    <p><button class="btn" id="acDelete" type="button">Delete my number and reviews</button> <span id="acStatus" class="status" role="status"></span></p></div>
+</section>`,
+    scripts: ['/static/account.js']
+  });
+}
+
+// ---------- Admin ----------
+function adminPage({ claims, reports, uploads, changes, spend, hidden, budgets }) {
+  const when = d => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const link = x => x.rid ? `<a href="/${x.state}/${x.city_slug}/${x.slug}" target="_blank">${esc(x.name)}</a> <small>${esc(x.city)}, ${esc(x.state.toUpperCase())}</small>` : '<i>(not published)</i>';
+  const btn = (label, url, body, cls = 'chip') => `<button type="button" class="${cls}" data-url="${url}" data-body="${esc(JSON.stringify(body))}">${label}</button>`;
+  const diff = (b, a) => Object.keys({ ...b, ...a }).filter(k => JSON.stringify(b[k] ?? null) !== JSON.stringify(a[k] ?? null))
+    .map(k => `<div><b>${esc(k)}</b>: ${esc(typeof b[k] === 'object' && b[k] ? JSON.stringify(b[k]) : b[k] ?? '—')} → ${esc(typeof a[k] === 'object' && a[k] ? JSON.stringify(a[k]) : a[k] ?? '—')}</div>`).join('');
+  const empty = t => `<p class="muted">${t}</p>`;
+  return page({
+    title: 'Admin — ZipMenu',
+    noindex: true,
+    body: `<section class="wrap admin" id="admin">
+  <h1>Admin</h1>
+  <div class="stats">
+    <div><b>${+spend.texts}${budgets.sms ? ` / ${budgets.sms}` : ''}</b><span>codes sent, 24 h</span></div>
+    <div><b>${+spend.reads}${budgets.ai ? ` / ${budgets.ai}` : ''}</b><span>menu reads, 24 h</span></div>
+    <div><b>${Math.round(+spend.tin / 1000)}k / ${Math.round(+spend.tout / 1000)}k</b><span>AI tokens in / out</span></div>
+  </div>
+  <p id="adStatus" class="status" role="status"></p>
+
+  <div class="panel"><h2>Claim requests (${claims.length})</h2>
+    ${claims.length ? claims.map(c => `<div class="ad-row"><div>${link(c)}<br><small>Listing phone: ${esc(c.phone || 'none')} (${esc(c.phone_source || 'no source')}) · Claimant: <b>${esc(c.e164)}</b> · ${+c.uploads} upload(s) · ${when(c.created_at)}</small><p>${esc(c.note)}</p></div>
+      <div class="ad-act">${btn('Approve', `/api/admin/claim/${c.id}`, { action: 'approve' }, 'btn')}${btn('Reject', `/api/admin/claim/${c.id}`, { action: 'reject' })}</div></div>`).join('') : empty('No open requests.')}
+  </div>
+
+  <div class="panel"><h2>Reports (${reports.length})</h2>
+    ${reports.length ? reports.map(x => `<div class="ad-row"><div><b>${esc(x.kind)}</b> · ${link(x)} · <small>${when(x.created_at)}${x.contact ? ' · ' + esc(x.contact) : ''}</small><p>${esc(x.body)}</p>
+      ${x.review_id ? `<p class="muted">Review by ${esc(x.display_name || '')} (${x.rating}★)${x.review_hidden ? ' — hidden' : ''}: ${esc(x.review_body || '')}</p>` : ''}</div>
+      <div class="ad-act">${x.review_id && !x.review_hidden ? btn('Hide review', `/api/admin/review/${x.review_id}`, { hidden: true }) : ''}${x.rid && !x.is_hidden ? btn('Hide listing', `/api/admin/restaurant/${x.rid}`, { hidden: true }) : ''}${btn('Close', `/api/admin/report/${x.id}/close`, {}, 'btn')}</div></div>`).join('') : empty('No open reports.')}
+  </div>
+
+  <div class="panel"><h2>Listing changes</h2>
+    ${changes.length ? changes.map(c => `<div class="ad-row"><div><b>${c.kind === 'phone_suggestion' ? 'Phone suggested (not applied)' : esc(c.kind)}</b> · ${link(c)} · <small>${when(c.created_at)} · by ${esc(c.e164 || 'import/admin')}</small>${diff(c.before, c.after)}</div>
+      <div class="ad-act">${c.kind === 'phone_suggestion' ? btn('Use this phone', `/api/admin/change/${c.id}`, { action: 'apply' }) : c.kind === 'details' ? btn('Put back', `/api/admin/change/${c.id}`, { action: 'revert' }) : ''}</div></div>`).join('') : empty('No changes yet.')}
+  </div>
+
+  <div class="panel"><h2>Recent uploads</h2>
+    ${uploads.length ? uploads.map(u => `<div class="ad-row"><div>${link(u)} · <small>${esc(u.status)} · ${esc(u.source)} · ${when(u.created_at)} · ${esc(u.e164 || 'no number on file')}${u.blocked ? ' (blocked)' : ''}${u.claimed ? ' · claimed' : ''}</small></div>
+      <div class="ad-act">${u.rid && !u.is_hidden ? btn('Hide listing', `/api/admin/restaurant/${u.rid}`, { hidden: true }) : ''}${u.rid && u.claimed ? btn('Remove owner', `/api/admin/restaurant/${u.rid}`, { unclaim: true }) : ''}${u.pid && !u.blocked ? btn('Block number + hide its uploads', `/api/admin/phone/${u.pid}`, { blocked: true, hide_uploads: true }) : ''}${u.pid && u.blocked ? btn('Unblock', `/api/admin/phone/${u.pid}`, { blocked: false }) : ''}</div></div>`).join('') : empty('No uploads yet.')}
+  </div>
+
+  <div class="panel"><h2>Hidden listings (${hidden.length})</h2>
+    ${hidden.length ? hidden.map(h => `<div class="ad-row"><div>${esc(h.name)} <small>${esc(h.city)}, ${esc(h.state.toUpperCase())}</small></div><div class="ad-act">${btn('Show again', `/api/admin/restaurant/${h.id}`, { hidden: false })}</div></div>`).join('') : empty('Nothing is hidden.')}
+  </div>
+</section>`,
+    scripts: ['/static/admin.js']
+  });
+}
+
+// ---------- Terms, privacy, content policy ----------
+// Starter text. Have a lawyer read these before launch; they are written to match what the code actually does.
+function legalPage(which) {
+  const mail = `<a href="mailto:${esc(ADMIN_EMAIL)}">${esc(ADMIN_EMAIL)}</a>`;
+  const pages = {
+    terms: ['Terms of Use', `
+<p class="muted">Last updated ${LEGAL_DATE}</p>
+<h2>What ZipMenu is</h2><p>ZipMenu is a free directory of menus from small, local restaurants. Menus are added by diners, by restaurant owners and from restaurants' own websites. ZipMenu is not the restaurant and does not sell food.</p>
+<h2>Menus and prices may be wrong</h2><p>Menus are read from photos by software and checked by the person who uploaded them. Items, prices, hours and allergen information can be out of date or misread. Always confirm with the restaurant, especially for allergies. The service is provided "as is", without warranties, and to the extent the law allows ZipMenu is not liable for losses that come from relying on a listing.</p>
+<h2>What you may post</h2><p>You may upload menus and write reviews only if you follow the <a href="/content-policy">content policy</a>. You keep ownership of what you post and give ZipMenu permission to display, translate, format and share it as part of the service. You confirm you have the right to post it.</p>
+<h2>Phone verification</h2><p>Adding a menu, writing a review or claiming a restaurant needs a verified US mobile number. We send one text with a code each time you verify. Message and data rates may apply. You must be 18 or older to verify a number.</p>
+<h2>Restaurant owners</h2><p>Owners can claim their listing for free and then control its details and menu. Claiming requires proof of a connection to the restaurant. We may remove an owner who claimed a listing that is not theirs. Text orders are sent from the diner's phone straight to the number the owner sets; ZipMenu does not process orders or payments.</p>
+<h2>Removal</h2><p>A restaurant can ask for its listing to be corrected or removed with the "Report a problem" link on its page or by email to ${mail}. We may remove any content or block any number at our discretion.</p>
+<h2>Changes and contact</h2><p>We may change these terms; the date above shows the latest version. Questions: ${mail}.</p>`],
+    privacy: ['Privacy Policy', `
+<p class="muted">Last updated ${LEGAL_DATE}</p>
+<h2>What we collect</h2>
+<ul><li><b>Your mobile number</b>, when you verify. It is used to stop spam, to tie your uploads and reviews to one person and to prove restaurant ownership. It is never shown publicly and never sold or used for marketing.</li>
+<li><b>What you post</b>: menu photos, the menu text, reviews and the display name you choose. These are public.</li>
+<li><b>Technical data</b>: your IP address with uploads, code requests and reports, used for rate limits and abuse prevention; and one cookie that keeps you verified for 30 days.</li>
+<li><b>Your location</b>, only if you press "Near me". It stays in your browser and is not stored.</li></ul>
+<h2>Who we share it with</h2><p>Companies that run the service for us: our text-message provider receives your number to deliver the code; Anthropic's Claude API receives menu photos and text to read and translate them; map tiles and fonts load from CARTO, OpenStreetMap, Cloudflare and Google, which see your IP address; restaurant addresses (not your data) go to the US Census and OpenStreetMap geocoders.</p>
+<h2>How long we keep it</h2><p>Verification codes are deleted after 7 days. Unpublished drafts and their photos are deleted after ${process.env.DRAFT_DAYS || 7} days. Your number, reviews and uploads are kept until you delete them.</p>
+<h2>Your choices</h2><p>You can delete your number, reviews and claim requests at any time on the <a href="/account">Your data</a> page. Menus you uploaded stay online but are no longer linked to you. For anything else, email ${mail}.</p>
+<h2>Children</h2><p>ZipMenu is not directed to children under 13 and phone verification is for adults.</p>`],
+    content: ['Content Policy', `
+<p class="muted">Last updated ${LEGAL_DATE}</p>
+<h2>Menus</h2><ul><li>Upload real menus of real, locally owned restaurants. No national chains.</li><li>Check what the software read before you publish. Do not change items or prices to something the menu does not say.</li><li>Do not upload photos that show people, or anything that is not a menu.</li></ul>
+<h2>Reviews</h2><ul><li>Review places you have actually eaten at, once per restaurant.</li><li>No reviews of your own restaurant or a competitor's, and no reviews in exchange for payment or free food.</li><li>No hate speech, threats, harassment, private information about staff or other guests, or accusations of crimes.</li></ul>
+<h2>What we do about it</h2><p>Anyone can use "Report" on a menu, review or listing. A person reads every report. We hide content that breaks these rules and block numbers that repeat it. Owners cannot remove reviews; they can reply to them and report ones that break the rules.</p>
+<h2>Restaurants</h2><p>If you represent a restaurant and want a listing corrected or removed, use "Report a problem" on its page or email ${mail}.</p>`]
+  };
+  const [title, html] = pages[which];
+  return page({ title: `${title} — ZipMenu`, canonical: which === 'content' ? '/content-policy' : '/' + which,
+    body: `<section class="wrap narrow legal"><h1>${title}</h1>${html}</section>` });
+}
+const LEGAL_DATE = 'December 20, 2026';
 
 function message({ title, text, status = 200 }) {
   return { status, html: page({ title: `${title} — ZipMenu`, body: `<section class="wrap narrow"><h1>${esc(title)}</h1><p>${text}</p><p><a class="btn" href="/">Back to ZipMenu</a></p></section>` }) };
 }
 
-module.exports = { page, directory, addPage, reviewPage, menuPage, posterPage, ownersPage, claimPage, ownerPage, message, TEMPLATES };
+module.exports = { page, directory, addPage, reviewPage, menuPage, posterPage, ownersPage, claimPage, ownerPage, adminPage, reportPage, accountPage, legalPage, message, esc, TEMPLATES };

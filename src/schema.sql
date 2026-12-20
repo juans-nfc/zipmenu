@@ -100,3 +100,66 @@ CREATE TABLE IF NOT EXISTS reviews (
   UNIQUE (restaurant_id, phone_id)
 );
 CREATE INDEX IF NOT EXISTS reviews_restaurant_idx ON reviews (restaurant_id, hidden, created_at DESC);
+
+-- ---------- v0.2: ownership, moderation, search, background reading ----------
+-- Where the listing's phone came from (import | diner | owner) and when it last changed.
+-- Instant claims are only allowed when the phone came from imported/seed data.
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS phone_source TEXT;
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS phone_changed_at TIMESTAMPTZ;
+UPDATE restaurants SET phone_source = CASE WHEN claimed THEN 'owner' WHEN phone_set_by IS NULL THEN 'import' ELSE 'diner' END
+  WHERE phone_source IS NULL AND COALESCE(phone, '') <> '';
+
+-- Text that search looks at: section names, item names and descriptions (not the JSON field names)
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS menu_text TEXT;
+
+-- Background menu reading: status is now processing | failed | draft | published | replaced
+ALTER TABLE menus ADD COLUMN IF NOT EXISTS error TEXT;
+ALTER TABLE menus ADD COLUMN IF NOT EXISTS pending_info JSONB;   -- what the uploader typed (name/city/state) while the AI reads
+CREATE INDEX IF NOT EXISTS menus_uploader_idx ON menus (uploader_phone_id, created_at);
+CREATE INDEX IF NOT EXISTS menus_status_idx ON menus (status, created_at);
+CREATE INDEX IF NOT EXISTS phone_codes_ip_idx ON phone_codes (ip, created_at);
+CREATE INDEX IF NOT EXISTS reviews_phone_idx ON reviews (phone_id, updated_at);
+CREATE INDEX IF NOT EXISTS restaurants_owner_idx ON restaurants (owner_phone_id);
+
+-- Claims that need a person to approve them (phone on the listing was added by a diner, or there is none)
+CREATE TABLE IF NOT EXISTS claims (
+  id            SERIAL PRIMARY KEY,
+  restaurant_id INTEGER NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  phone_id      INTEGER NOT NULL REFERENCES phones(id) ON DELETE CASCADE,
+  note          TEXT NOT NULL DEFAULT '',
+  status        TEXT NOT NULL DEFAULT 'pending',   -- pending | approved | rejected
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  decided_at    TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS claims_one_pending_idx ON claims (restaurant_id, phone_id) WHERE status = 'pending';
+
+-- Every change to a listing's details, so it can be reviewed and put back
+CREATE TABLE IF NOT EXISTS listing_changes (
+  id            SERIAL PRIMARY KEY,
+  restaurant_id INTEGER NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  phone_id      INTEGER,                           -- who made it (null = importer/admin)
+  kind          TEXT NOT NULL,                     -- details | phone_suggestion | revert
+  before        JSONB NOT NULL DEFAULT '{}',
+  after         JSONB NOT NULL DEFAULT '{}',
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS listing_changes_idx ON listing_changes (restaurant_id, created_at DESC);
+
+-- Reports and removal requests from the public
+CREATE TABLE IF NOT EXISTS reports (
+  id            SERIAL PRIMARY KEY,
+  kind          TEXT NOT NULL,                     -- menu | review | listing | removal
+  restaurant_id INTEGER REFERENCES restaurants(id) ON DELETE CASCADE,
+  review_id     INTEGER REFERENCES reviews(id) ON DELETE CASCADE,
+  phone_id      INTEGER,
+  ip            TEXT,
+  contact       TEXT NOT NULL DEFAULT '',
+  body          TEXT NOT NULL DEFAULT '',
+  status        TEXT NOT NULL DEFAULT 'open',      -- open | closed
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS reports_status_idx ON reports (status, created_at DESC);
+
+-- A claimed restaurant whose current menu was uploaded by its owner is an owner's menu
+UPDATE menus m SET source = 'owner' FROM restaurants r
+  WHERE r.current_menu_id = m.id AND r.claimed AND r.owner_phone_id = m.uploader_phone_id AND m.source = 'diner';

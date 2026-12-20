@@ -5,10 +5,14 @@
 //   twilio  – Twilio Verify (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_VERIFY_SID)
 //   telnyx  – Telnyx Verify (TELNYX_API_KEY, TELNYX_VERIFY_PROFILE_ID)
 const crypto = require('crypto');
-const { q } = require('./db');
+const { q, pool } = require('./db');
 
 const PROVIDER = (process.env.SMS_PROVIDER || 'log').toLowerCase();
 const SECRET = process.env.SESSION_SECRET || (() => {
+  if (process.env.NODE_ENV === 'production' && process.env.MOCK_EXTRACT !== '1') {
+    console.error('SESSION_SECRET is not set. Add one to .env (openssl rand -hex 32). Refusing to start: without it every restart signs everyone out.');
+    process.exit(1);
+  }
   console.warn('SESSION_SECRET is not set: verified-phone cookies will reset on every restart. Add one to .env.');
   return crypto.randomBytes(32).toString('hex');
 })();
@@ -18,6 +22,14 @@ const CODE_MINUTES = 10;
 const MAX_ATTEMPTS = 5;
 const CODES_PER_PHONE_HOUR = 3;
 const CODES_PER_IP_HOUR = 6;
+const CODES_PER_PHONE_DAY = +process.env.CODES_PER_PHONE_DAY || 6;
+// Site-wide ceilings so a bot can't run up the SMS or AI bill. 0 = no ceiling.
+const SMS_DAILY_BUDGET = process.env.SMS_DAILY_BUDGET === undefined ? 300 : +process.env.SMS_DAILY_BUDGET;
+const AI_DAILY_BUDGET = process.env.AI_DAILY_BUDGET === undefined ? 200 : +process.env.AI_DAILY_BUDGET;
+const TURNSTILE_SECRET = process.env.TURNSTILE_SECRET || '';
+const SECURE_COOKIE = /^https:/i.test(process.env.PUBLIC_URL || '');
+// Admins are verified phones listed in ADMIN_PHONES (comma separated)
+const ADMIN_SET = new Set(String(process.env.ADMIN_PHONES || '').split(',').map(x => normalize(x)).filter(Boolean));
 const UPLOADS_PER_PHONE_DAY = +process.env.UPLOADS_PER_PHONE_DAY || 15;
 
 if (PROVIDER === 'log') console.warn('SMS_PROVIDER=log: verification codes are printed in the server log, not texted.');
@@ -97,32 +109,74 @@ const providers = {
 const provider = providers[PROVIDER] || providers.log;
 
 // ---------- flow ----------
-async function startVerification(input, ip) {
+const sameHash = (a, b) => { const x = Buffer.from(a || ''), y = Buffer.from(b || ''); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+
+// Bot check (Cloudflare Turnstile). Off unless TURNSTILE_SECRET is set.
+async function checkHuman(token, ip) {
+  if (!TURNSTILE_SECRET) return;
+  if (!token) throw new VerifyError(400, 'Please complete the “I’m human” check.');
+  let ok = false;
+  try {
+    const out = await post('https://challenges.cloudflare.com/turnstile/v0/siteverify', { form: { secret: TURNSTILE_SECRET, response: String(token), remoteip: ip || '' } });
+    ok = !!out.success;
+  } catch (e) { console.error('Turnstile check failed:', e.message); throw new VerifyError(502, 'We couldn’t run the bot check. Please try again.'); }
+  if (!ok) throw new VerifyError(400, 'The bot check didn’t pass. Please try again.');
+}
+
+// Count and record a code in ONE step (a lock makes parallel requests wait their turn), so limits can't be raced.
+// `limits(counts)` throws a VerifyError when a limit is reached. Returns the new row id.
+async function reserveCode({ phone, ip, purpose = 'login', requestedBy = null, codeHash = null, limits }) {
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    await c.query('SELECT pg_advisory_xact_lock(741100)');
+    const counts = (await c.query(`SELECT
+        count(*) FILTER (WHERE phone = $1 AND created_at > now() - interval '1 hour') AS phone_hour,
+        count(*) FILTER (WHERE phone = $1) AS phone_day,
+        count(*) FILTER (WHERE ip = $2 AND created_at > now() - interval '1 hour') AS ip_hour,
+        count(*) FILTER (WHERE purpose = $3) AS purpose_day,
+        count(*) FILTER (WHERE requested_by = $4 AND purpose LIKE 'claim:%') AS requester_day,
+        count(*) AS site_day
+      FROM phone_codes WHERE created_at > now() - interval '1 day'`, [phone, ip, purpose, requestedBy])).rows[0];
+    for (const k of Object.keys(counts)) counts[k] = +counts[k];
+    if (SMS_DAILY_BUDGET && counts.site_day >= SMS_DAILY_BUDGET) {
+      console.error(`[budget] SMS daily ceiling reached (${SMS_DAILY_BUDGET}). Raise SMS_DAILY_BUDGET if this is real traffic.`);
+      throw new VerifyError(503, 'We’re sending a lot of codes right now. Please try again later.');
+    }
+    limits(counts);
+    const id = (await c.query(`INSERT INTO phone_codes (phone, code_hash, ip, purpose, requested_by, expires_at)
+      VALUES ($1,$2,$3,$4,$5, now() + interval '${CODE_MINUTES} minutes') RETURNING id`, [phone, codeHash, ip, purpose, requestedBy])).rows[0].id;
+    await c.query('COMMIT');
+    return id;
+  } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; }
+  finally { c.release(); }
+}
+
+// One wrong-or-right try against a code row. The count goes up in the same statement that checks the limit.
+async function useAttempt(rowId) {
+  return (await q('UPDATE phone_codes SET attempts = attempts + 1 WHERE id = $1 AND attempts < $2 RETURNING id', [rowId, MAX_ATTEMPTS])).rowCount === 1;
+}
+
+async function startVerification(input, ip, token) {
   const phone = normalize(input);
   if (!phone) throw new VerifyError(400, 'Enter a 10-digit US mobile number.');
   const p = (await q('SELECT * FROM phones WHERE e164 = $1', [phone])).rows[0];
   if (p?.blocked) throw new VerifyError(403, 'This number can’t add menus.');
+  await checkHuman(token, ip);
 
-  const recent = (await q(`SELECT
-      count(*) FILTER (WHERE phone = $1) AS by_phone,
-      count(*) FILTER (WHERE ip = $2) AS by_ip
-    FROM phone_codes WHERE created_at > now() - interval '1 hour'`, [phone, ip])).rows[0];
-  if (+recent.by_phone >= CODES_PER_PHONE_HOUR) throw new VerifyError(429, 'Too many codes for this number. Try again in an hour.');
-  if (+recent.by_ip >= CODES_PER_IP_HOUR) throw new VerifyError(429, 'Too many codes from this connection. Try again in an hour.');
-
-  let codeHash = null;
+  const code = provider.hosted ? null : String(crypto.randomInt(0, 1e6)).padStart(6, '0');
+  const rowId = await reserveCode({ phone, ip, codeHash: code ? hash(phone + ':' + code) : null, limits: n => {
+    if (n.phone_hour >= CODES_PER_PHONE_HOUR) throw new VerifyError(429, 'Too many codes for this number. Try again in an hour.');
+    if (n.phone_day >= CODES_PER_PHONE_DAY) throw new VerifyError(429, 'Too many codes for this number today. Try again tomorrow.');
+    if (n.ip_hour >= CODES_PER_IP_HOUR) throw new VerifyError(429, 'Too many codes from this connection. Try again in an hour.');
+  } });
   try {
-    if (provider.hosted) await provider.start(phone);
-    else {
-      const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
-      codeHash = hash(phone + ':' + code);
-      await provider.send(phone, code);
-    }
+    if (provider.hosted) await provider.start(phone); else await provider.send(phone, code);
   } catch (e) {
     console.error('SMS send failed:', e.message);
+    await q('DELETE FROM phone_codes WHERE id = $1', [rowId]).catch(() => {});
     throw new VerifyError(502, 'We couldn’t send a text right now. Please try again shortly.');
   }
-  await q(`INSERT INTO phone_codes (phone, code_hash, ip, expires_at) VALUES ($1, $2, $3, now() + interval '${CODE_MINUTES} minutes')`, [phone, codeHash, ip]);
   return { phone: mask(phone) };
 }
 
@@ -133,11 +187,9 @@ async function checkVerification(input, code) {
   const row = (await q(`SELECT * FROM phone_codes WHERE phone = $1 AND purpose = 'login' AND used_at IS NULL AND expires_at > now()
                         ORDER BY created_at DESC LIMIT 1`, [phone])).rows[0];
   if (!row) throw new VerifyError(400, 'That code expired. Send a new one.');
-  if (row.attempts >= MAX_ATTEMPTS) throw new VerifyError(429, 'Too many wrong tries. Send a new code.');
-  await q('UPDATE phone_codes SET attempts = attempts + 1 WHERE id = $1', [row.id]);
+  if (!(await useAttempt(row.id))) throw new VerifyError(429, 'Too many wrong tries. Send a new code.');
 
-  const ok = provider.hosted ? await provider.check(phone, code)
-    : crypto.timingSafeEqual(Buffer.from(row.code_hash || ''), Buffer.from(hash(phone + ':' + code)));
+  const ok = provider.hosted ? await provider.check(phone, code) : sameHash(row.code_hash, hash(phone + ':' + code));
   if (!ok) throw new VerifyError(400, 'That code isn’t right. Check the text and try again.');
 
   await q('UPDATE phone_codes SET used_at = now() WHERE id = $1', [row.id]);
@@ -153,24 +205,18 @@ async function startClaim(listingPhone, channel, requesterId, restaurantId, ip) 
   if (!phone) throw new VerifyError(400, 'This listing has no valid US phone number to verify with.');
   channel = channel === 'call' ? 'call' : 'sms';
   const purpose = 'claim:' + restaurantId;
-  const recent = (await q(`SELECT count(*) FILTER (WHERE purpose = $1) AS by_restaurant, count(*) FILTER (WHERE requested_by = $2 AND purpose LIKE 'claim:%') AS by_requester
-                           FROM phone_codes WHERE created_at > now() - interval '1 day'`, [purpose, requesterId])).rows[0];
-  if (+recent.by_restaurant >= 4) throw new VerifyError(429, 'Too many tries for this restaurant today. Try again tomorrow.');
-  if (+recent.by_requester >= 6) throw new VerifyError(429, 'Too many claim tries today. Try again tomorrow.');
-  let codeHash = null;
+  const code = provider.hosted ? null : String(crypto.randomInt(0, 1e6)).padStart(6, '0');
+  const rowId = await reserveCode({ phone, ip, purpose, requestedBy: requesterId, codeHash: code ? hash(phone + ':' + code) : null, limits: n => {
+    if (n.purpose_day >= 4) throw new VerifyError(429, 'Too many tries for this restaurant today. Try again tomorrow.');
+    if (n.requester_day >= 6) throw new VerifyError(429, 'Too many claim tries today. Try again tomorrow.');
+  } });
   try {
-    if (provider.hosted) await provider.start(phone, channel);
-    else {
-      const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
-      codeHash = hash(phone + ':' + code);
-      await provider.send(phone, code, channel);
-    }
+    if (provider.hosted) await provider.start(phone, channel); else await provider.send(phone, code, channel);
   } catch (e) {
     console.error('Claim code send failed:', e.message);
+    await q('DELETE FROM phone_codes WHERE id = $1', [rowId]).catch(() => {});
     throw new VerifyError(502, channel === 'call' ? 'We couldn’t place the call. Try a text instead, or try again shortly.' : 'We couldn’t send the text. Try a call instead, or try again shortly.');
   }
-  await q(`INSERT INTO phone_codes (phone, code_hash, ip, purpose, requested_by, expires_at) VALUES ($1,$2,$3,$4,$5, now() + interval '${CODE_MINUTES} minutes')`,
-    [phone, codeHash, ip, purpose, requesterId]);
   return { phone: mask(phone), channel };
 }
 
@@ -181,10 +227,8 @@ async function checkClaim(listingPhone, code, requesterId, restaurantId) {
   const row = (await q(`SELECT * FROM phone_codes WHERE phone = $1 AND purpose = $2 AND requested_by = $3 AND used_at IS NULL AND expires_at > now()
                         ORDER BY created_at DESC LIMIT 1`, [phone, 'claim:' + restaurantId, requesterId])).rows[0];
   if (!row) throw new VerifyError(400, 'That code expired. Request a new one.');
-  if (row.attempts >= MAX_ATTEMPTS) throw new VerifyError(429, 'Too many wrong tries. Request a new code.');
-  await q('UPDATE phone_codes SET attempts = attempts + 1 WHERE id = $1', [row.id]);
-  const ok = provider.hosted ? await provider.check(phone, code)
-    : crypto.timingSafeEqual(Buffer.from(row.code_hash || ''), Buffer.from(hash(phone + ':' + code)));
+  if (!(await useAttempt(row.id))) throw new VerifyError(429, 'Too many wrong tries. Request a new code.');
+  const ok = provider.hosted ? await provider.check(phone, code) : sameHash(row.code_hash, hash(phone + ':' + code));
   if (!ok) throw new VerifyError(400, 'That code isn’t right.');
   await q('UPDATE phone_codes SET used_at = now() WHERE id = $1', [row.id]);
   return true;
@@ -196,7 +240,7 @@ function cookieValue(phoneId) {
   return `${phoneId}.${exp}.${hash(`${phoneId}.${exp}`)}`;
 }
 function setCookie(req, res, phoneId) {
-  const secure = req.secure ? '; Secure' : '';
+  const secure = SECURE_COOKIE || req.secure ? '; Secure' : '';
   res.setHeader('Set-Cookie', `${COOKIE}=${cookieValue(phoneId)}; Path=/; Max-Age=${COOKIE_DAYS * 86400}; HttpOnly; SameSite=Lax${secure}`);
 }
 function clearCookie(res) {
@@ -217,12 +261,19 @@ async function currentPhone(req) {
   const id = readCookie(req);
   if (!id) return null;
   const p = (await q('SELECT * FROM phones WHERE id = $1', [id])).rows[0];
-  return p && !p.blocked ? { ...p, masked: mask(p.e164) } : null;
+  return p && !p.blocked ? { ...p, masked: mask(p.e164), isAdmin: ADMIN_SET.has(p.e164) } : null;
 }
 
 async function checkUploadQuota(phoneId) {
-  const n = +(await q(`SELECT count(*) c FROM menus WHERE uploader_phone_id = $1 AND created_at > now() - interval '1 day'`, [phoneId])).rows[0].c;
-  if (n >= UPLOADS_PER_PHONE_DAY) throw new VerifyError(429, `Daily limit reached (${UPLOADS_PER_PHONE_DAY} uploads). Try again tomorrow.`);
+  const n = (await q(`SELECT count(*) FILTER (WHERE uploader_phone_id = $1) mine,
+                             count(*) FILTER (WHERE ai_model IS DISTINCT FROM 'edit' AND ai_model IS DISTINCT FROM 'quick-edit') site
+                      FROM menus WHERE created_at > now() - interval '1 day'`, [phoneId])).rows[0];
+  if (+n.mine >= UPLOADS_PER_PHONE_DAY) throw new VerifyError(429, `Daily limit reached (${UPLOADS_PER_PHONE_DAY} uploads). Try again tomorrow.`);
+  if (AI_DAILY_BUDGET && +n.site >= AI_DAILY_BUDGET) {
+    console.error(`[budget] AI daily ceiling reached (${AI_DAILY_BUDGET} menu reads). Raise AI_DAILY_BUDGET if this is real traffic.`);
+    throw new VerifyError(503, 'The menu reader is at its limit for today. Please try again tomorrow.');
+  }
 }
 
-module.exports = { startVerification, checkVerification, startClaim, checkClaim, mask, setCookie, clearCookie, currentPhone, checkUploadQuota, normalize, VerifyError, PROVIDER };
+module.exports = { startVerification, checkVerification, startClaim, checkClaim, mask, setCookie, clearCookie, currentPhone, checkUploadQuota, normalize, VerifyError, PROVIDER,
+  budgets: { sms: SMS_DAILY_BUDGET, ai: AI_DAILY_BUDGET }, TURNSTILE_ON: !!TURNSTILE_SECRET };

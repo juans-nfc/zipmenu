@@ -10,9 +10,9 @@ async function forRestaurant(restaurantId) {
   const { rows } = await q(
     `SELECT id, phone_id, rating, body, display_name, owner_reply, replied_at, created_at, updated_at
      FROM reviews WHERE restaurant_id = $1 AND NOT hidden ORDER BY created_at DESC LIMIT 100`, [restaurantId]);
-  const count = rows.length;
-  const avg = count ? Math.round(rows.reduce((a, r) => a + r.rating, 0) / count * 10) / 10 : null;
-  return { rows, count, avg };
+  // Count and average come from ALL reviews (the list shows the newest 100), same as the directory cards
+  const t = (await q(`SELECT count(*) n, round(avg(rating)::numeric, 1) avg FROM reviews WHERE restaurant_id = $1 AND NOT hidden`, [restaurantId])).rows[0];
+  return { rows, count: +t.n, avg: t.avg === null ? null : +t.avg };
 }
 
 const router = express.Router();

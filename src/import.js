@@ -22,8 +22,8 @@ const { sanitizeRestaurant } = require('./menu');
 async function ensureListing(row, state) {
   const i = sanitizeRestaurant({ ...row, state, hours: {}, tagline: {} });
   const key = [state, slugify(row.city), slugify(row.name)];
-  const r = (await q(`INSERT INTO restaurants (state, city_slug, slug, name, city, address, zip, phone, website, cuisine)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (state, city_slug, slug) DO UPDATE SET updated_at = restaurants.updated_at RETURNING *`,
+  const r = (await q(`INSERT INTO restaurants (state, city_slug, slug, name, city, address, zip, phone, website, cuisine, phone_source, phone_changed_at)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, CASE WHEN $8 <> '' THEN 'import' END, CASE WHEN $8 <> '' THEN now() END) ON CONFLICT (state, city_slug, slug) DO UPDATE SET updated_at = restaurants.updated_at RETURNING *`,
     [...key, i.name, i.city, i.address, i.zip, i.phone, i.website, i.cuisine])).rows[0];
   return r;
 }
@@ -107,11 +107,11 @@ async function main() {
         [key, existing?.id || null, menu, content.sources[0], model, usage?.input_tokens || 0, usage?.output_tokens || 0]);
 
       if (publish) {
-        const { url } = await publishDraft(key, menu, menu.restaurant);
+        const { url } = await publishDraft(key, menu, menu.restaurant, { trusted: true });
         console.log('  ✓ published', site + url);
         results.push([row.name, 'published ' + site + url]);
       } else {
-        console.log('  ✓ draft ready — review:', `${site}/review/${key}`);
+        console.log('  ✓ draft ready — review (signed in as an ADMIN_PHONES number):', `${site}/review/${key}`);
         results.push([row.name, `review ${site}/review/${key}`]);
       }
     } catch (e) {

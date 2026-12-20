@@ -106,23 +106,36 @@ async function extractMenu(input) {
     { type: 'text', text: PROMPT }
   ];
 
-  const res = await client.messages.create({
+  // Streamed, because a long bilingual menu takes minutes and the SDK refuses long non-streamed requests.
+  const ask = max_tokens => client.messages.stream({
     model,
-    max_tokens: 16000,
+    max_tokens,
     tools: [MENU_TOOL],
     // Some models refuse a forced tool_choice, so let the model choose; the prompt requires save_menu.
     tool_choice: { type: 'auto' },
     messages: [{ role: 'user', content }]
-  });
+  }).finalMessage();
+
+  const FIRST = +process.env.EXTRACT_MAX_TOKENS || 32000;
+  const RETRY = +process.env.EXTRACT_RETRY_MAX_TOKENS || 64000;
+  let res = await ask(FIRST);
+  const usage = { input_tokens: res.usage?.input_tokens || 0, output_tokens: res.usage?.output_tokens || 0 };
+  // A tool call cut off at the limit is incomplete and must not be used: ask again with more room.
+  if (res.stop_reason === 'max_tokens' && RETRY > FIRST) {
+    try {
+      res = await ask(RETRY);
+      usage.input_tokens += res.usage?.input_tokens || 0; usage.output_tokens += res.usage?.output_tokens || 0;
+    } catch (e) { console.warn('extract retry with more tokens failed:', e.status || '', e.message); }
+  }
+  if (res.stop_reason === 'max_tokens') throw new MenuTooLongError();
 
   const call = res.content.find(c => c.type === 'tool_use' && c.name === 'save_menu');
   const menu = call ? call.input : jsonFromText(res.content.filter(c => c.type === 'text').map(c => c.text).join('\n'));
   if (!menu) throw new Error('The AI did not return a menu (stop_reason: ' + res.stop_reason + ').');
-  if (res.stop_reason === 'max_tokens') {
-    (menu.warnings ||= []).push('Menu was too long to read in one pass; the end may be missing.');
-  }
-  return { menu: addIds(menu), usage: res.usage, model };
+  return { menu: addIds(menu), usage, model };
 }
+
+class MenuTooLongError extends Error { constructor() { super('The menu is too long to read in one pass.'); this.tooLong = true; } }
 
 // Fallback when the model answers in text: take the largest {...} block that parses
 function jsonFromText(t) {
@@ -155,4 +168,4 @@ function sampleMenu() {
   };
 }
 
-module.exports = { extractMenu, prepareImage, addIds };
+module.exports = { extractMenu, prepareImage, addIds, MenuTooLongError };

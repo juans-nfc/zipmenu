@@ -1,0 +1,205 @@
+// ZipMenu v0.2 checks. Run ONLY against a throwaway local copy with an EMPTY database:
+//   MOCK_EXTRACT=1 SMS_PROVIDER=log GEOCODE=0 ADMIN_PHONES="(509) 555-0100", console output to app.log
+//   BASE=http://127.0.0.1:3010 APP_LOG=./app.log DATABASE_URL=postgres://... node verify.js
+const fs = require('fs');
+const sharp = require(process.env.SHARP || 'sharp');
+const { Client } = require(process.env.PG || 'pg');
+const BASE = process.env.BASE || 'http://127.0.0.1:3010';
+const LOG = process.env.APP_LOG || './app.log';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let ipN = 10, pass = 0, failn = 0;
+const ok = (name, cond, detail = '') => { cond ? pass++ : failn++; console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`); };
+
+class User {
+  constructor(phone) { this.phone = phone; this.cookie = ''; this.ip = `10.0.0.${ipN++}`; }
+  async req(path, { method = 'GET', json, form, raw } = {}) {
+    const headers = { 'X-Forwarded-For': this.ip };
+    if (this.cookie) headers.Cookie = this.cookie;
+    let body;
+    if (json) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(json); }
+    if (raw) { headers['Content-Type'] = 'application/json'; body = raw; }
+    if (form) body = form;
+    const res = await fetch(BASE + path, { method, headers, body, redirect: 'manual' });
+    const sc = res.headers.get('set-cookie');
+    if (sc) this.cookie = sc.split(';')[0];
+    const text = await res.text();
+    let out; try { out = JSON.parse(text); } catch { out = text; }
+    return { status: res.status, out, headers: res.headers };
+  }
+  post(path, json = {}) { return this.req(path, { method: 'POST', json }); }
+  async login() {
+    const s = await this.post('/api/verify/start', { phone: this.phone });
+    if (s.status !== 200) throw new Error('start failed ' + JSON.stringify(s.out));
+    await sleep(120);
+    const c = await this.post('/api/verify/check', { phone: this.phone, code: lastCode(this.phone) });
+    if (c.status !== 200) throw new Error('check failed ' + JSON.stringify(c.out));
+    return this;
+  }
+  async upload(extra = {}) {
+    const img = await sharp({ create: { width: 400, height: 600, channels: 3, background: '#fff' } }).jpeg().toBuffer();
+    const fd = new FormData();
+    fd.append('photos', new Blob([img], { type: 'image/jpeg' }), 'menu.jpg');
+    for (const [k, v] of Object.entries(extra)) fd.append(k, String(v));
+    const r = await this.req('/api/extract', { method: 'POST', form: fd });
+    if (r.status !== 200) return r;
+    for (let i = 0; i < 40; i++) {
+      const s = await this.req('/api/extract/' + r.out.job);
+      if (s.out.status === 'ready') return { status: 200, key: r.out.job };
+      if (s.out.status === 'failed') throw new Error('read failed ' + s.out.error);
+      await sleep(150);
+    }
+    throw new Error('read never finished');
+  }
+  async draft(key) {
+    const html = (await this.req('/review/' + key)).out;
+    return JSON.parse(html.match(/<script id="boot" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  }
+  publish(key, menu, restaurant, extra = {}) { return this.post(`/api/review/${key}/publish`, { menu, restaurant, ...extra }); }
+}
+function lastCode(phone) {
+  const last4 = phone.replace(/\D/g, '').slice(-4);
+  return fs.readFileSync(LOG, 'utf8').split('\n').filter(l => l.includes('[verify]') && l.includes(last4)).at(-1).match(/: (\d{6})$/)[1];
+}
+
+(async () => {
+  if (process.env.CHECK_CLEANUP) {
+    const db = new Client({ connectionString: process.env.DATABASE_URL }); await db.connect();
+    const n = (await db.query(`SELECT (SELECT count(*) FROM menus WHERE status='draft') d, (SELECT max(n) FROM (SELECT count(*) n FROM menus WHERE status='replaced' GROUP BY restaurant_id) x) r, (SELECT count(*) FROM phone_codes) c, (SELECT count(*) FROM menus WHERE status='published') p`)).rows[0];
+    const files = fs.readdirSync(process.env.UPLOAD_DIR).length, kept = +(await db.query(`SELECT COALESCE(sum(cardinality(photos)),0) n FROM menus`)).rows[0].n;
+    ok('cleanup removed old drafts and codes, kept published menus', +n.d === 0 && +n.c === 0 && +n.p === 2, JSON.stringify(n));
+    ok('cleanup removed the photo files of deleted drafts only', files === kept, `${files} files on disk, ${kept} referenced`);
+    await db.end(); console.log(`${pass} passed, ${failn} failed`); process.exit(failn ? 1 : 0);
+  }
+  const db = new Client({ connectionString: process.env.DATABASE_URL }); await db.connect();
+  const one = async (sql, p) => (await db.query(sql, p)).rows[0];
+  const anon = new User('x');
+
+  // --- owner adds own restaurant, asks to claim, admin approves
+  const A = await new User('(509) 555-0142').login();
+  const u1 = await A.upload(); const d1 = await A.draft(u1.key);
+  const p1 = await A.publish(u1.key, d1.menu, d1.restaurant);
+  ok('upload is read in the background and publishes', p1.status === 200, p1.out.url);
+  const url = p1.out.url;
+  const claimHtml = (await A.req('/claim/1')).out;
+  ok('owner who added the listing gets a claim request form (no dead end)', claimHtml.includes('id="claimRequest"') && !claimHtml.includes('yourself'));
+  ok('code-based claim is refused for a diner-sourced phone', (await A.post('/api/claim/1/start', { channel: 'sms' })).status === 403);
+
+  // --- takeover attempt: swap the listing phone, then claim with it
+  const C = await new User('(509) 555-0177').login();
+  const D = await new User('(509) 555-0188').login();
+  const u2 = await C.upload({ restaurant_id: 1 }); const d2 = await C.draft(u2.key);
+  d2.restaurant.phone = D.phone; d2.restaurant.website = 'evil.example.com';
+  await C.publish(u2.key, d2.menu, d2.restaurant);
+  const r1 = await one('SELECT phone, website, phone_source FROM restaurants WHERE id = 1');
+  ok('diner upload cannot replace an existing phone', r1.phone === '(509) 555-0142', r1.phone);
+  ok('the swap attempt is logged as a suggestion', !!(await one(`SELECT 1 FROM listing_changes WHERE restaurant_id = 1 AND kind = 'phone_suggestion'`)));
+  ok('other detail changes are logged with before/after', !!(await one(`SELECT 1 FROM listing_changes WHERE restaurant_id = 1 AND kind = 'details' AND after->>'website' = 'evil.example.com'`)));
+  ok('second number cannot claim by code', (await D.post('/api/claim/1/start', { channel: 'sms' })).status === 403);
+  ok('same number re-typed in another format is not a change', await (async () => {
+    const u = await C.upload({ restaurant_id: 1 }); const d = await C.draft(u.key); d.restaurant.phone = '509.555.0142';
+    await C.publish(u.key, d.menu, d.restaurant);
+    return +(await one(`SELECT count(*) c FROM listing_changes WHERE restaurant_id = 1 AND kind = 'phone_suggestion'`)).c === 1;
+  })());
+
+  const Z = await new User('(509) 555-0100').login();   // admin
+  ok('non-admin cannot open /admin', (await A.req('/admin')).status === 404);
+  ok('non-admin cannot use admin API', (await A.post('/api/admin/claim/1', { action: 'approve' })).status === 403);
+  const req1 = await A.post('/api/claim/1/request', { note: 'I am the owner, call the restaurant after 2pm.' });
+  const adminHtml = (await Z.req('/admin')).out;
+  ok('claim request shows on the admin screen', req1.status === 200 && adminHtml.includes('I am the owner, call the restaurant'));
+  const chg = await one(`SELECT id FROM listing_changes WHERE restaurant_id = 1 AND kind = 'details' AND after->>'website' = 'evil.example.com'`);
+  await Z.post(`/api/admin/change/${chg.id}`, { action: 'revert' });
+  ok('admin can put a changed detail back', (await one('SELECT website FROM restaurants WHERE id = 1')).website === 'lafogata.example.com');
+  // A re-publishes own menu so the current menu is A's, then gets approved
+  const u3 = await A.upload({ restaurant_id: 1 }); const d3 = await A.draft(u3.key); await A.publish(u3.key, d3.menu, d3.restaurant);
+  const cl = await one(`SELECT id FROM claims WHERE status = 'pending'`);
+  ok('admin approves the claim', (await Z.post(`/api/admin/claim/${cl.id}`, { action: 'approve' })).status === 200 && (await A.req('/owner/1')).status === 200);
+  ok('owner menu is labelled as verified by owner', (await anon.req(url)).out.includes('Menu verified by owner'));
+
+  // --- lock + same-name upload
+  await A.post('/api/owner/1/settings', { template: 'classic', text_orders: true, sms_number: '(509) 555-0142', menu_locked: true });
+  const E = await new User('(509) 555-0199').login();
+  ok('upload for a locked restaurant is refused up front', (await E.upload({ restaurant_id: 1 })).status === 403);
+  const u4 = await E.upload(); const d4 = await E.draft(u4.key);
+  d4.menu.sections = [{ name: { en: 'VANDALIZED', es: 'VANDALIZED' }, items: [{ name: { en: 'Fake item', es: 'Fake' }, price: 0.01 }] }];
+  const c1 = await E.publish(u4.key, d4.menu, d4.restaurant);
+  ok('same name + city asks "same place?" instead of merging', c1.status === 409 && !!c1.out.conflict, JSON.stringify(c1.out.conflict || c1.out));
+  const c2 = await E.publish(u4.key, d4.menu, d4.restaurant, { same_place: true });
+  ok('"yes, same place" on a LOCKED menu is refused', c2.status === 403, c2.out.error);
+  ok('locked menu is untouched', !(await anon.req(url)).out.includes('VANDALIZED'));
+  const c3 = await E.publish(u4.key, d4.menu, d4.restaurant, { same_place: false });
+  ok('"different restaurant" gets its own page', c3.status === 200 && c3.out.url !== url, c3.out.url);
+  ok('diner menu on the new page is labelled as added by a diner', (await anon.req(c3.out.url)).out.includes('Menu added by a diner'));
+  const cartHtml = (await anon.req(url)).out;
+  ok('text-order bar has per-item − / + controls', cartHtml.includes('id="lines"') && cartHtml.includes('order.js'));
+
+  // --- search
+  const cards = async qs => ((await anon.req('/?q=' + qs)).out.match(/class="card"/g) || []).length;
+  ok('search no longer matches JSON field names', await cards('price_text') === 0 && await cards('source_language') === 0);
+  ok('search still finds dishes', await cards('pastor') >= 1 && await cards('horchata') >= 1);
+
+  // --- code limits (an imported listing with its own phone, so code claims are allowed)
+  await db.query(`INSERT INTO restaurants (state, city_slug, slug, name, city, phone, phone_source) VALUES ('il','springfield','seed-cafe','Seed Cafe','Springfield','(217) 555-0122','import'), ('mo','springfield','other-cafe','Other Cafe','Springfield','','import')`);
+  const seed = await one(`SELECT id FROM restaurants WHERE slug = 'seed-cafe'`);
+  const G = await new User('(509) 555-0133').login();
+  ok('imported listing allows a code claim', (await G.post(`/api/claim/${seed.id}/start`, { channel: 'sms' })).status === 200);
+  const guesses = await Promise.all(Array.from({ length: 25 }, (_, i) => G.post(`/api/claim/${seed.id}/check`, { code: String(100000 + i) })));
+  const tried = guesses.filter(g => g.status === 400).length;
+  ok('only 5 wrong guesses per code are checked, even in parallel', tried === 5, `${tried} checked, ${guesses.filter(g => g.status === 429).length} refused`);
+  const H = new User('x');
+  const sends = await Promise.all(Array.from({ length: 15 }, (_, i) => H.post('/api/verify/start', { phone: `(509) 556-${2000 + i}` })));
+  const sent = sends.filter(g => g.status === 200).length;
+  ok('only 6 codes per address per hour, even in parallel', sent === 6, `${sent} sent`);
+  const I = new User('y'); let perDay = 0;
+  await db.query(`UPDATE phone_codes SET created_at = now() - interval '2 hours' WHERE phone = '+15095550177'`);
+  for (let i = 0; i < 9; i++) { I.ip = `10.9.${i}.1`; const s = await I.post('/api/verify/start', { phone: C.phone }); if (s.status === 200) perDay++; await db.query(`UPDATE phone_codes SET created_at = now() - interval '2 hours' WHERE phone = '+15095550177' AND created_at > now() - interval '1 hour'`); }
+  ok('one number gets at most 6 codes a day', perDay === 5, `${perDay} more sent after the 1 used at login`);
+
+  // --- plumbing
+  ok('malformed JSON answers 400', (await anon.req('/api/verify/start', { method: 'POST', raw: '{bad' })).status === 400);
+  const home = (await anon.req('/')).out;
+  ok('scripts carry a real version tag', !home.includes('${V}') && /map\.js\?v=[a-z0-9]+"/.test(home));
+  ok('city filter keeps states apart', home.includes('value="il/springfield"') && home.includes('value="mo/springfield"')
+    && ((await anon.req('/?city=il/springfield')).out.match(/class="card"/g) || []).length === 1);
+  const robots = await anon.req('/robots.txt'), sm = await anon.req('/sitemap.xml');
+  ok('robots.txt and sitemap exist', robots.out.includes('Disallow: /review/') && sm.out.includes(url) && sm.out.includes('/wa/wenatchee</loc>'));
+  const hdr = (await anon.req('/')).headers;
+  ok('security headers are sent', (hdr.get('content-security-policy') || '').includes("default-src 'self'"));
+  ok('private pages are marked noindex', ((await anon.req('/claim/1')).headers.get('x-robots-tag') || '').includes('noindex'));
+  const rp = await anon.post('/api/report', { restaurant_id: 1, kind: 'removal', body: 'Please remove our listing, we closed.', contact: 'owner@example.com' });
+  ok('anyone can send a report; it reaches the admin screen', rp.status === 200 && (await Z.req('/admin')).out.includes('Please remove our listing'));
+  ok('removal request needs a contact', (await anon.post('/api/report', { restaurant_id: 1, kind: 'removal', body: 'Please remove our listing.' })).status === 400);
+  const rpt = await one(`SELECT id FROM reports LIMIT 1`);
+  await Z.post(`/api/admin/restaurant/1`, { hidden: true });
+  ok('admin can hide a listing', (await anon.req(url)).status === 404);
+  await Z.post(`/api/admin/restaurant/1`, { hidden: false }); await Z.post(`/api/admin/report/${rpt.id}/close`);
+
+  // --- reviews + delete my data
+  await E.post('/api/r/1/review', { rating: 4, name: 'Eve T.', body: 'Good tacos.' });
+  ok('review shows with a report link', (await anon.req(url)).out.includes('Eve T.') && (await anon.req(url)).out.includes('/report?r=1&review='));
+  const del = await E.req('/api/account/delete', { method: 'POST' });
+  ok('delete my data removes the number and reviews', del.status === 200 && !(await one(`SELECT 1 FROM phones WHERE e164 = '+15095550199'`)) && !(await anon.req(url)).out.includes('Eve T.'));
+  ok('…and keeps the menu the person uploaded', (await anon.req(c3.out.url)).status === 200);
+  ok('health check reports the database', (await anon.req('/healthz')).out === 'ok');
+  ok('legal pages are linked in the footer', home.includes('href="/terms"') && home.includes('href="/privacy"') && (await anon.req('/privacy')).out.includes('Your data'));
+
+  // --- owner editing
+  const qe = await A.post('/api/owner/1/menu', { lang: 'en', sections: [{ id: 's1', name: { en: 'Tacos', es: 'Tacos' }, items: [{ name: { en: 'Quick Edit Special', es: '' }, price: '4.25' }] }] });
+  const after = (await anon.req(url)).out;
+  ok('owner quick edit publishes and stays owner-verified', qe.status === 200 && after.includes('Quick Edit Special') && after.includes('Menu verified by owner'), JSON.stringify(qe.out));
+  const fe = await A.post('/api/owner/1/edit-menu');
+  const fd = await A.draft(fe.out.review.split('/').pop());
+  ok('owner full editor opens a draft and publishes past the lock', (await A.publish(fe.out.review.split('/').pop(), fd.menu, fd.restaurant)).status === 200);
+  ok('another person cannot open or publish someone else\'s draft', await (async () => {
+    const u = await C.upload(); return (await D.req('/review/' + u.key)).status === 403 && (await D.publish(u.key, { sections: [] }, {})).status === 403 && (await D.req('/api/extract/' + u.key)).status === 404;
+  })());
+
+  // --- housekeeping: age rows, then the cleanup the server runs every 6 hours (also at start)
+  await db.query(`UPDATE menus SET created_at = now() - interval '9 days' WHERE status = 'draft'`);
+  await db.query(`UPDATE phone_codes SET created_at = created_at - interval '8 days'`);
+  const before = await one(`SELECT (SELECT count(*) FROM menus WHERE status='draft') d, (SELECT count(*) FROM menus WHERE status='replaced') r, (SELECT count(*) FROM phone_codes) c`);
+  console.log(`\nbefore cleanup: ${before.d} old draft(s), ${before.r} replaced version(s), ${before.c} code(s) — restart the app, then run with CHECK_CLEANUP=1`);
+  console.log(`\n${pass} passed, ${failn} failed`);
+  await db.end();
+  process.exit(failn ? 1 : 0);
+})().catch(e => { console.error('TEST ERROR', e); process.exit(1); });

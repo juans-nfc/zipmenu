@@ -181,3 +181,20 @@ button,input,select,textarea{font:inherit}
 .perk b{font:800 18px Manrope,sans-serif}.perk p{margin:6px 0 0;color:var(--mute)}
 .steps{display:grid;gap:10px;padding-left:22px;max-width:70ch}
 .steps li{padding-left:4px}.steps li::marker{font:800 18px Manrope,sans-serif;color:var(--zip)}
+
+/* ---------- v0.2: order steppers, admin, legal, notes ---------- */
+.cart-lines{display:grid;gap:4px;max-height:34vh;overflow:auto;margin-bottom:6px}
+.cart-line{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:15px}
+.cart-step{display:inline-flex;align-items:center;gap:6px;flex:none}
+.cart-step b{min-width:1.4em;text-align:center}
+.cart-step button{width:36px;height:36px;border-radius:999px;border:1.5px solid currentColor;background:transparent;color:inherit;font:700 20px/1 sans-serif;cursor:pointer}
+.fine-note{font-size:13px;color:var(--mute)}
+.rv-report{margin-left:auto;font-size:13px;color:var(--mute)}
+.alt-claim{margin-top:18px}.alt-claim summary{cursor:pointer;font-weight:700}
+.stack-form textarea{padding:8px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);font-size:16px;width:100%}
+.ad-row{display:flex;justify-content:space-between;gap:14px;padding:12px 0;border-top:1px solid var(--line)}
+.ad-row p{margin:4px 0}.ad-row small{color:var(--mute)}
+.ad-act{display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start;justify-content:flex-end;flex:none;max-width:45%}
+@media(max-width:700px){.ad-row{flex-direction:column}.ad-act{max-width:none;justify-content:flex-start}}
+.legal h2{font:800 20px Manrope,sans-serif;margin:22px 0 6px}.legal li{margin:4px 0}
+.cart-lines{flex:1 0 100%}

@@ -1,0 +1,192 @@
+// Moderation: the admin screen, public reports and removal requests, and "delete my data".
+// Admins are the verified phones listed in ADMIN_PHONES in .env.
+const express = require('express');
+const rateLimit = require('express-rate-limit');
+const { q, pool } = require('./db');
+const phone = require('./phone');
+const geo = require('./geocode');
+const R = require('./render');
+
+const router = express.Router();
+const fail = (res, status, error) => res.status(status).json({ error });
+const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const send = (res, { status, html }) => res.status(status).type('html').send(html);
+const str = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+
+// ---------- Admin screen ----------
+async function adminOnly(req, res, json) {
+  const p = await phone.currentPhone(req);
+  if (p?.isAdmin) return p;
+  if (json) fail(res, 403, 'Admins only.');
+  else if (!p) res.redirect('/add?next=' + encodeURIComponent('/admin'));
+  else send(res, R.message({ title: 'Not found', text: "We couldn't find that page.", status: 404 }));
+  return null;
+}
+
+router.get('/admin', wrap(async (req, res) => {
+  if (!(await adminOnly(req, res))) return;
+  const [claims, reports, uploads, changes, spend, hidden] = await Promise.all([
+    q(`SELECT c.id, c.note, c.created_at, r.id rid, r.name, r.city, r.state, r.city_slug, r.slug, r.phone, r.phone_source, p.e164,
+              (SELECT count(*) FROM menus m WHERE m.uploader_phone_id = p.id) uploads
+       FROM claims c JOIN restaurants r ON r.id = c.restaurant_id JOIN phones p ON p.id = c.phone_id
+       WHERE c.status = 'pending' AND NOT r.claimed ORDER BY c.created_at LIMIT 100`),
+    q(`SELECT rp.id, rp.kind, rp.body, rp.contact, rp.created_at, rp.review_id, r.id rid, r.name, r.city, r.state, r.city_slug, r.slug, r.is_hidden,
+              rv.body review_body, rv.display_name, rv.rating, rv.hidden review_hidden
+       FROM reports rp LEFT JOIN restaurants r ON r.id = rp.restaurant_id LEFT JOIN reviews rv ON rv.id = rp.review_id
+       WHERE rp.status = 'open' ORDER BY rp.created_at LIMIT 100`),
+    q(`SELECT m.id, m.status, m.source, m.created_at, m.ai_input_tokens, m.ai_output_tokens, p.id pid, p.e164, p.blocked,
+              r.id rid, r.name, r.city, r.state, r.city_slug, r.slug, r.is_hidden, r.claimed
+       FROM menus m LEFT JOIN phones p ON p.id = m.uploader_phone_id LEFT JOIN restaurants r ON r.id = m.restaurant_id
+       WHERE m.ai_model IS DISTINCT FROM 'quick-edit' ORDER BY m.created_at DESC LIMIT 40`),
+    q(`SELECT c.id, c.kind, c.before, c.after, c.created_at, p.e164, r.id rid, r.name, r.city, r.state, r.city_slug, r.slug
+       FROM listing_changes c JOIN restaurants r ON r.id = c.restaurant_id LEFT JOIN phones p ON p.id = c.phone_id
+       ORDER BY c.created_at DESC LIMIT 40`),
+    q(`SELECT (SELECT count(*) FROM phone_codes WHERE created_at > now() - interval '1 day') texts,
+              count(*) FILTER (WHERE ai_model IS DISTINCT FROM 'edit' AND ai_model IS DISTINCT FROM 'quick-edit') reads,
+              COALESCE(sum(ai_input_tokens), 0) tin, COALESCE(sum(ai_output_tokens), 0) tout
+       FROM menus WHERE created_at > now() - interval '1 day'`),
+    q(`SELECT id, name, city, state FROM restaurants WHERE is_hidden ORDER BY updated_at DESC LIMIT 50`)
+  ]);
+  res.type('html').send(R.adminPage({ claims: claims.rows, reports: reports.rows, uploads: uploads.rows, changes: changes.rows,
+    spend: spend.rows[0], hidden: hidden.rows, budgets: phone.budgets }));
+}));
+
+router.post('/api/admin/claim/:id', express.json(), wrap(async (req, res) => {
+  if (!(await adminOnly(req, res, true))) return;
+  const c = (await q(`SELECT * FROM claims WHERE id = $1 AND status = 'pending'`, [+req.params.id || 0])).rows[0];
+  if (!c) return fail(res, 404, 'That request is no longer open.');
+  if (req.body.action === 'approve') {
+    const done = await q(`UPDATE restaurants SET claimed = true, owner_phone_id = $2, claimed_at = now(), phone_source = 'owner', updated_at = now()
+                          WHERE id = $1 AND NOT claimed RETURNING id`, [c.restaurant_id, c.phone_id]);
+    if (!done.rowCount) return fail(res, 409, 'This restaurant is already claimed.');
+    await q(`UPDATE claims SET status = CASE WHEN id = $1 THEN 'approved' ELSE 'rejected' END, decided_at = now() WHERE restaurant_id = $2 AND status = 'pending'`, [c.id, c.restaurant_id]);
+    // If the new owner is the person who uploaded the current menu, it is now an owner's menu
+    await q(`UPDATE menus SET source = 'owner' WHERE id = (SELECT current_menu_id FROM restaurants WHERE id = $1) AND uploader_phone_id = $2 AND source = 'diner'`, [c.restaurant_id, c.phone_id]);
+    console.log(`[claim] admin approved claim ${c.id}: restaurant ${c.restaurant_id} -> phone ${c.phone_id}`);
+  } else {
+    await q(`UPDATE claims SET status = 'rejected', decided_at = now() WHERE id = $1`, [c.id]);
+  }
+  res.json({ ok: true });
+}));
+
+router.post('/api/admin/report/:id/close', wrap(async (req, res) => {
+  if (!(await adminOnly(req, res, true))) return;
+  await q(`UPDATE reports SET status = 'closed' WHERE id = $1`, [+req.params.id || 0]);
+  res.json({ ok: true });
+}));
+
+router.post('/api/admin/review/:id', express.json(), wrap(async (req, res) => {
+  if (!(await adminOnly(req, res, true))) return;
+  await q('UPDATE reviews SET hidden = $2 WHERE id = $1', [+req.params.id || 0, req.body.hidden !== false]);
+  res.json({ ok: true });
+}));
+
+// hidden: true/false · unclaim: true (removes the owner and the lock)
+router.post('/api/admin/restaurant/:id', express.json(), wrap(async (req, res) => {
+  if (!(await adminOnly(req, res, true))) return;
+  const id = +req.params.id || 0;
+  if (typeof req.body.hidden === 'boolean') await q('UPDATE restaurants SET is_hidden = $2 WHERE id = $1', [id, req.body.hidden]);
+  if (req.body.unclaim === true) await q(`UPDATE restaurants SET claimed = false, owner_phone_id = NULL, claimed_at = NULL, menu_locked = false, text_orders = false WHERE id = $1`, [id]);
+  res.json({ ok: true });
+}));
+
+// Block a number; hide_uploads also hides the unclaimed restaurants whose current menu it uploaded
+router.post('/api/admin/phone/:id', express.json(), wrap(async (req, res) => {
+  if (!(await adminOnly(req, res, true))) return;
+  const id = +req.params.id || 0;
+  await q('UPDATE phones SET blocked = $2 WHERE id = $1', [id, req.body.blocked !== false]);
+  if (req.body.hide_uploads === true)
+    await q(`UPDATE restaurants SET is_hidden = true WHERE NOT claimed AND current_menu_id IN (SELECT id FROM menus WHERE uploader_phone_id = $1)`, [id]);
+  res.json({ ok: true });
+}));
+
+// Put a listing's details back to how they were before a change, or accept a suggested phone number
+const DETAILS = ['address', 'zip', 'phone', 'website', 'cuisine', 'hours', 'tagline'];
+router.post('/api/admin/change/:id', express.json(), wrap(async (req, res) => {
+  if (!(await adminOnly(req, res, true))) return;
+  const c = (await q('SELECT * FROM listing_changes WHERE id = $1', [+req.params.id || 0])).rows[0];
+  if (!c) return fail(res, 404, 'Change not found.');
+  const r = (await q('SELECT * FROM restaurants WHERE id = $1', [c.restaurant_id])).rows[0];
+  const apply = c.kind === 'phone_suggestion' && req.body.action === 'apply' ? { phone: c.after.phone }
+    : req.body.action === 'revert' && c.kind !== 'phone_suggestion' ? c.before : null;
+  if (!apply) return fail(res, 400, 'Nothing to do for this change.');
+  const next = Object.fromEntries(DETAILS.map(k => [k, k in apply ? apply[k] : r[k]]));
+  const moved = (next.address || '') !== (r.address || '') || (next.zip || '') !== (r.zip || '');
+  // A phone an admin sets counts as trusted data, like an imported one
+  await q(`UPDATE restaurants SET address = $2, zip = $3, phone = $4, website = $5, cuisine = $6, hours = $7, tagline = $8,
+             phone_source = CASE WHEN phone IS DISTINCT FROM $4 THEN 'import' ELSE phone_source END,
+             phone_set_by = CASE WHEN phone IS DISTINCT FROM $4 THEN NULL ELSE phone_set_by END,
+             phone_changed_at = CASE WHEN phone IS DISTINCT FROM $4 THEN now() ELSE phone_changed_at END,
+             lat = CASE WHEN $9 THEN NULL ELSE lat END, lng = CASE WHEN $9 THEN NULL ELSE lng END, updated_at = now() WHERE id = $1`,
+    [r.id, next.address, next.zip, next.phone, next.website, next.cuisine, next.hours, next.tagline, moved]);
+  await q(`INSERT INTO listing_changes (restaurant_id, kind, before, after) VALUES ($1,'revert',$2,$3)`,
+    [r.id, Object.fromEntries(DETAILS.map(k => [k, r[k] ?? null])), next]);
+  if (moved) geo.enqueue(r.id);
+  res.json({ ok: true });
+}));
+
+// ---------- Reports and removal requests (anyone, no account needed) ----------
+const KINDS = new Set(['menu', 'review', 'listing', 'removal']);
+const reportLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 8, standardHeaders: 'draft-7', legacyHeaders: false,
+  message: { error: 'Too many reports from this connection. Try again in an hour.' } });
+
+router.get('/report', wrap(async (req, res) => {
+  const r = (await q('SELECT id, name, city, state, city_slug, slug FROM restaurants WHERE id = $1 AND NOT is_hidden', [+req.query.r || 0])).rows[0];
+  if (!r) return send(res, R.message({ title: 'Not found', text: 'That restaurant isn’t on ZipMenu.', status: 404 }));
+  const review = req.query.review ? (await q('SELECT id, display_name, body FROM reviews WHERE id = $1 AND restaurant_id = $2 AND NOT hidden', [+req.query.review || 0, r.id])).rows[0] : null;
+  const kind = review ? 'review' : KINDS.has(req.query.kind) ? req.query.kind : 'menu';
+  res.type('html').send(R.reportPage({ r, review, kind }));
+}));
+
+router.post('/api/report', reportLimit, express.json(), wrap(async (req, res) => {
+  const kind = KINDS.has(req.body.kind) ? req.body.kind : 'menu';
+  const r = (await q('SELECT id FROM restaurants WHERE id = $1', [+req.body.restaurant_id || 0])).rows[0];
+  if (!r) return fail(res, 404, 'Restaurant not found.');
+  const body = str(req.body.body, 2000), contact = str(req.body.contact, 200);
+  if (body.length < 10) return fail(res, 400, 'Tell us what is wrong in a sentence or two.');
+  if (kind === 'removal' && contact.length < 5) return fail(res, 400, 'Add a phone number or email so we can confirm the request with the restaurant.');
+  let reviewId = null;
+  if (kind === 'review') reviewId = (await q('SELECT id FROM reviews WHERE id = $1 AND restaurant_id = $2', [+req.body.review_id || 0, r.id])).rows[0]?.id || null;
+  const p = await phone.currentPhone(req);
+  await q(`INSERT INTO reports (kind, restaurant_id, review_id, phone_id, ip, contact, body) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+    [kind, r.id, reviewId, p?.id || null, req.ip, contact, body]);
+  console.log(`[report] ${kind} report for restaurant ${r.id}`);
+  res.json({ ok: true });
+}));
+
+// ---------- Your data ----------
+router.get('/account', wrap(async (req, res) => {
+  const p = await phone.currentPhone(req);
+  if (!p) return res.redirect('/add?next=' + encodeURIComponent('/account'));
+  const n = (await q(`SELECT (SELECT count(*) FROM reviews WHERE phone_id = $1) reviews,
+                             (SELECT count(*) FROM menus WHERE uploader_phone_id = $1) uploads,
+                             (SELECT count(*) FROM restaurants WHERE owner_phone_id = $1) owned`, [p.id])).rows[0];
+  const owned = (await q('SELECT id, name, city, state FROM restaurants WHERE owner_phone_id = $1 ORDER BY name', [p.id])).rows;
+  res.type('html').send(R.accountPage({ phone: p, counts: n, owned }));
+}));
+
+// Removes the number and everything tied to it: reviews, claim requests, ownership. Menus the person uploaded stay
+// (they describe a restaurant, not the person) but no longer point at the number.
+router.post('/api/account/delete', wrap(async (req, res) => {
+  const p = await phone.currentPhone(req);
+  if (!p) return fail(res, 401, 'Verify your mobile number first.');
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    await c.query('DELETE FROM reviews WHERE phone_id = $1', [p.id]);
+    await c.query(`UPDATE restaurants SET claimed = false, owner_phone_id = NULL, claimed_at = NULL, menu_locked = false, text_orders = false, sms_number = NULL WHERE owner_phone_id = $1`, [p.id]);
+    await c.query('UPDATE restaurants SET phone_set_by = NULL WHERE phone_set_by = $1', [p.id]);
+    await c.query('UPDATE menus SET uploader_phone_id = NULL, uploader_ip = NULL WHERE uploader_phone_id = $1', [p.id]);
+    await c.query(`DELETE FROM menus WHERE uploader_phone_id IS NULL AND status IN ('draft','failed','processing') AND source <> 'web'`);
+    await c.query('UPDATE listing_changes SET phone_id = NULL WHERE phone_id = $1', [p.id]);
+    await c.query('UPDATE reports SET phone_id = NULL WHERE phone_id = $1', [p.id]);
+    await c.query('DELETE FROM phone_codes WHERE phone = $1 OR requested_by = $2', [p.e164, p.id]);
+    await c.query('DELETE FROM phones WHERE id = $1', [p.id]);   // claim requests go with it
+    await c.query('COMMIT');
+  } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; }
+  finally { c.release(); }
+  phone.clearCookie(res);
+  res.json({ ok: true });
+}));
+
+module.exports = { router };

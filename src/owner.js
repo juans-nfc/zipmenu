@@ -2,6 +2,7 @@
 // then manage details, template, text ordering, menu lock and the menu itself.
 const crypto = require('crypto');
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const { q } = require('./db');
 const phone = require('./phone');
 const { TEMPLATES, restaurantUrl } = require('./util');
@@ -24,17 +25,22 @@ const verifyErr = (res, e) => { if (e instanceof phone.VerifyError) return fail(
 const getRestaurant = async id => (await q('SELECT * FROM restaurants WHERE id = $1 AND NOT is_hidden', [+id || 0])).rows[0];
 
 // ---------- Claim ----------
+// Instant claim: a code goes to the restaurant's public phone, and only when that phone came from imported/seed
+// data. A phone that a diner typed proves nothing (they could have typed their own), so those listings, and ones
+// with no usable phone, go to a request that an admin approves.
+const instantOk = r => r.phone_source === 'import' && !!phone.normalize(r.phone);
+const claimLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false,
+  message: { error: 'Too many tries. Try again in an hour.' } });
+
 router.get('/claim/:id', wrap(async (req, res) => {
   const r = await getRestaurant(req.params.id);
   if (!r) return send(res, R.message({ title: 'Not found', text: 'That restaurant isn’t on ZipMenu.', status: 404 }));
   const p = await phone.currentPhone(req);
   if (!p) return res.redirect('/add?next=' + encodeURIComponent('/claim/' + r.id));
   if (r.owner_phone_id === p.id) return res.redirect('/owner/' + r.id);
-  let blocked = '';
-  if (r.claimed) blocked = 'This restaurant has already been claimed by its owner.';
-  else if (!phone.normalize(r.phone)) blocked = 'This listing has no phone number we can verify with yet.';
-  else if (r.phone_set_by && r.phone_set_by === p.id) blocked = 'You added this listing’s phone number yourself, so it can’t be used to verify ownership.';
-  res.type('html').send(R.claimPage({ r, maskedPhone: r.phone ? phone.mask(phone.normalize(r.phone) || '+10000000000') : '', blocked, admin: ADMIN }));
+  const pending = (await q(`SELECT id, created_at FROM claims WHERE restaurant_id = $1 AND phone_id = $2 AND status = 'pending'`, [r.id, p.id])).rows[0];
+  const mode = r.claimed ? 'claimed' : pending ? 'pending' : instantOk(r) ? 'instant' : 'request';
+  res.type('html').send(R.claimPage({ r, mode, maskedPhone: instantOk(r) ? phone.mask(phone.normalize(r.phone)) : '', admin: ADMIN }));
 }));
 
 async function claimable(req, res) {
@@ -43,23 +49,39 @@ async function claimable(req, res) {
   const r = await getRestaurant(req.params.id);
   if (!r) { fail(res, 404, 'Restaurant not found.'); return null; }
   if (r.claimed) { fail(res, 409, 'This restaurant is already claimed.'); return null; }
-  if (r.phone_set_by && r.phone_set_by === p.id) { fail(res, 403, 'You can’t verify with a phone number you added yourself.'); return null; }
   return { p, r };
 }
 
-router.post('/api/claim/:id/start', express.json(), wrap(async (req, res) => {
+router.post('/api/claim/:id/start', claimLimit, express.json(), wrap(async (req, res) => {
   const c = await claimable(req, res); if (!c) return;
+  if (!instantOk(c.r)) return fail(res, 403, 'This listing needs a quick manual check. Send a claim request instead.');
   try { res.json(await phone.startClaim(c.r.phone, req.body.channel, c.p.id, c.r.id, req.ip)); } catch (e) { verifyErr(res, e); }
 }));
 
-router.post('/api/claim/:id/check', express.json(), wrap(async (req, res) => {
+router.post('/api/claim/:id/check', claimLimit, express.json(), wrap(async (req, res) => {
   const c = await claimable(req, res); if (!c) return;
+  if (!instantOk(c.r)) return fail(res, 403, 'This listing needs a quick manual check. Send a claim request instead.');
   try { await phone.checkClaim(c.r.phone, req.body.code, c.p.id, c.r.id); } catch (e) { return verifyErr(res, e); }
   const done = await q(`UPDATE restaurants SET claimed = true, owner_phone_id = $2, claimed_at = now(), updated_at = now()
                         WHERE id = $1 AND NOT claimed RETURNING id`, [c.r.id, c.p.id]);
   if (!done.rowCount) return fail(res, 409, 'This restaurant was just claimed by someone else.');
+  await q(`UPDATE claims SET status = 'rejected', decided_at = now() WHERE restaurant_id = $1 AND status = 'pending'`, [c.r.id]);
+  // If the new owner is the person who uploaded the current menu, it is now an owner's menu
+  await q(`UPDATE menus SET source = 'owner' WHERE id = (SELECT current_menu_id FROM restaurants WHERE id = $1) AND uploader_phone_id = $2 AND source = 'diner'`, [c.r.id, c.p.id]);
   console.log(`[claim] restaurant ${c.r.id} (${c.r.name}) claimed by phone ${c.p.id}`);
   res.json({ ok: true, next: '/owner/' + c.r.id });
+}));
+
+// Claim request for an admin to approve
+router.post('/api/claim/:id/request', claimLimit, express.json(), wrap(async (req, res) => {
+  const c = await claimable(req, res); if (!c) return;
+  const note = typeof req.body.note === 'string' ? req.body.note.trim().slice(0, 600) : '';
+  if (note.length < 10) return fail(res, 400, 'Tell us your role at the restaurant and the best way to confirm it (a few words is fine).');
+  const today = +(await q(`SELECT count(*) c FROM claims WHERE phone_id = $1 AND created_at > now() - interval '1 day'`, [c.p.id])).rows[0].c;
+  if (today >= 5) return fail(res, 429, 'Too many claim requests today. Try again tomorrow.');
+  await q(`INSERT INTO claims (restaurant_id, phone_id, note) VALUES ($1,$2,$3) ON CONFLICT (restaurant_id, phone_id) WHERE status = 'pending' DO UPDATE SET note = $3`, [c.r.id, c.p.id, note]);
+  console.log(`[claim] request for restaurant ${c.r.id} (${c.r.name}) from phone ${c.p.id}: waiting for approval`);
+  res.json({ ok: true });
 }));
 
 // ---------- Owner dashboard ----------
@@ -85,11 +107,18 @@ router.get('/owner/:id', wrap(async (req, res) => {
 router.post('/api/owner/:id/details', express.json(), wrap(async (req, res) => {
   const o = await ownerOf(req, res, true); if (!o) return;
   const d = sanitizeRestaurant({ ...req.body, name: o.r.name, city: o.r.city, state: o.r.state });
+  const moved = (o.r.address || '') !== d.address || (o.r.zip || '') !== d.zip;
+  const keys = ['address', 'zip', 'phone', 'website', 'cuisine', 'hours', 'tagline'];
+  const before = Object.fromEntries(keys.map(k => [k, o.r[k] ?? null])), after = Object.fromEntries(keys.map(k => [k, d[k]]));
   await q(`UPDATE restaurants SET address = $2, zip = $3, phone = $4, website = $5, cuisine = $6, hours = $7, tagline = $8,
-             phone_set_by = NULL, lat = CASE WHEN address IS DISTINCT FROM $2 OR zip IS DISTINCT FROM $3 THEN NULL ELSE lat END,
+             phone_set_by = NULL, phone_source = 'owner',
+             phone_changed_at = CASE WHEN phone IS DISTINCT FROM $4 THEN now() ELSE phone_changed_at END,
+             lat = CASE WHEN $9 THEN NULL ELSE lat END, lng = CASE WHEN $9 THEN NULL ELSE lng END,
              updated_at = now() WHERE id = $1`,
-    [o.r.id, d.address, d.zip, d.phone, d.website, d.cuisine, d.hours, d.tagline]);
-  geo.enqueue(o.r.id);
+    [o.r.id, d.address, d.zip, d.phone, d.website, d.cuisine, d.hours, d.tagline, moved]);
+  if (JSON.stringify(before) !== JSON.stringify(after))
+    await q(`INSERT INTO listing_changes (restaurant_id, phone_id, kind, before, after) VALUES ($1,$2,'details',$3,$4)`, [o.r.id, o.p.id, before, after]);
+  if (moved) geo.enqueue(o.r.id);   // only look the address up again when it changed
   res.json({ ok: true });
 }));
 
@@ -127,7 +156,7 @@ router.post('/api/owner/:id/menu', express.json({ limit: '1mb' }), wrap(async (r
   const key = crypto.randomBytes(12).toString('base64url');
   await q(`INSERT INTO menus (draft_key, restaurant_id, data, source, uploader_phone_id, ai_model) VALUES ($1,$2,$3,'owner',$4,'quick-edit')`,
     [key, o.r.id, menu, o.p.id]);
-  await publishDraft(key, menu, {});
+  await publishDraft(key, menu, {}, { actor: o.p.id });
   res.json({ ok: true, translated });
 }));
 

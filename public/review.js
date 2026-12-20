@@ -100,17 +100,37 @@
 
   function confirmSafe(msg) { try { return window.confirm(msg); } catch { return true; } }
 
-  async function publish(btn) {
+  // A restaurant with this name already exists in this city: is the upload for it, or for a different place?
+  function askSamePlace(c, btn, msg) {
+    msg.textContent = ''; btn.disabled = false;
+    document.getElementById('sameAsk')?.remove();
+    const box = document.createElement('div');
+    box.id = 'sameAsk'; box.className = 'panel warn';
+    box.innerHTML = `<h2>Is this the same place?</h2>
+      <p><b>${esc(c.name)}</b> is already on ZipMenu${c.address ? ` at <b>${esc(c.address)}</b>` : ''}, ${esc(c.city)}, ${esc(c.state)}. <a href="${esc(c.url)}" target="_blank" rel="noopener">See it</a></p>
+      <div class="row-btns"><button class="btn" data-same="1">Yes — update its menu</button><button class="ghost" data-same="0">No — it's a different restaurant</button></div>`;
+    btn.closest('.pubbar').before(box);
+    box.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    box.addEventListener('click', e => {
+      const b = e.target.closest('button[data-same]'); if (!b) return;
+      e.stopPropagation();
+      box.remove();
+      publish(btn, b.dataset.same === '1');
+    });
+  }
+
+  async function publish(btn, samePlace) {
     const msg = document.getElementById('pmsg');
     if (!r.locked && (!String(r.name).trim() || !String(r.city).trim() || !r.state)) { msg.textContent = 'Add the restaurant name, city and state.'; msg.classList.add('err'); return; }
     btn.disabled = true; msg.classList.remove('err'); msg.textContent = 'Publishing…';
     try {
       const res = await fetch(`/api/review/${encodeURIComponent(boot.key)}/publish`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ menu, restaurant: r })
+        body: JSON.stringify({ menu, restaurant: r, ...(samePlace === undefined ? {} : { same_place: samePlace }) })
       });
       const out = await res.json().catch(() => ({}));
       if (out.needVerify) { location.href = '/add?next=' + encodeURIComponent(location.pathname); return; }
+      if (res.status === 409 && out.conflict) { askSamePlace(out.conflict, btn, msg); return; }
       if (!res.ok) throw new Error(out.error || 'Publish failed.');
       location.href = out.url;
     } catch (err) { msg.textContent = err.message; msg.classList.add('err'); btn.disabled = false; }

@@ -1,4 +1,4 @@
-# ZipMenu (zipmenu.com) — v0.1
+# ZipMenu (zipmenu.com) — v0.2
 
 Free AI menus and a directory for small, local restaurants. Anyone snaps a photo of a menu, Claude reads it into structured JSON (English + Spanish), the uploader checks it, and it goes live at `zipmenu.com/<state>/<city>/<restaurant>` in one of four templates.
 
@@ -12,7 +12,10 @@ Free AI menus and a directory for small, local restaurants. Anyone snaps a photo
 | `/add` | Upload 1–6 menu photos + city/state; `/add?r=<id>` uploads a newer menu for an existing restaurant |
 | `/review/<key>` | Edit what the AI read (EN/ES names, descriptions, prices, sections) beside the photos, then publish |
 | `/<state>/<city>/<slug>` | Public menu. `?lang=es` Spanish, `?t=cantina` previews a template. schema.org Menu JSON-LD, hreflang |
-| `/claim/<id>` | Placeholder for the owner claim flow (next phase) |
+| `/claim/<id>` | Claim by code to the listing's phone, or by a request an admin approves |
+| `/admin` | Moderation screen for the numbers in `ADMIN_PHONES` |
+| `/report?r=<id>` | Report a menu, review or listing; removal requests |
+| `/account` | Sign out, delete my data |
 
 **Text orders:** when a restaurant has `text_orders = true` and an `sms_number`, items become tappable and a bar builds an SMS on the diner's own phone (`sms:` link). No texting service, no 10DLC. Only owners will be able to turn this on.
 
@@ -35,6 +38,50 @@ Update to the latest version from GitHub:
 Local test without an API key: set `MOCK_EXTRACT=1` and every upload returns a sample menu.
 
 The schema in `src/schema.sql` is applied automatically on every start (idempotent).
+
+## Upgrading from v0.1
+
+Do these **before** `./deploy.sh`, or the site will not start:
+
+1. `.env` must have `SESSION_SECRET` (`openssl rand -hex 32`). The app now refuses to start without it, and `deploy.sh` checks first.
+2. Add `ADMIN_PHONES=` with your own mobile number, then verify that number on the site. It opens `/admin`.
+3. If zipmenu.com is proxied through Cloudflare (orange cloud) as well as Apache, set `TRUST_PROXY=2`.
+4. Optional but recommended before switching on a paid SMS provider: `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET`.
+
+The new tables and columns are added automatically on start. Existing listings are sorted into phone sources: a phone that came from the importer allows instant claims; a phone a diner typed does not.
+
+## What changed in v0.2
+
+- **Claims.** A code is sent to the listing's phone only when that phone came from imported data. Any other listing (phone typed by a diner, or none) uses a **claim request** that you approve on `/admin`. Diner uploads can add a missing phone but never replace one; the attempt is logged as a suggestion.
+- **Menu lock** is enforced where the menu is saved, so it cannot be skipped. An upload whose name and city match an existing listing asks "Is this the same place?" and otherwise gets its own page (`name-street` or `name-2`).
+- **"Menu verified by owner"** is shown only for menus the owner published.
+- **Limits** are counted and recorded in one step, so parallel requests cannot pass them: 5 tries per code, 3 codes per number per hour and `CODES_PER_PHONE_DAY` per day, 6 per address per hour, plus site-wide `SMS_DAILY_BUDGET` and `AI_DAILY_BUDGET`.
+- **Menu reading runs in the background.** The upload returns at once and the page polls `/api/extract/<key>`. Reads are streamed with `EXTRACT_MAX_TOKENS` (32,000) and one retry at `EXTRACT_RETRY_MAX_TOKENS`; a menu that is still too long gets a clear "upload it in two parts" message.
+- **Search** uses a `menu_text` column (section names, dish names, descriptions), not the raw JSON.
+- **`/admin`**: claim requests, reports, listing changes with "put back", recent uploads, hide listing, block number, today's text and AI counts.
+- **`/report`**, **`/terms`**, **`/privacy`**, **`/content-policy`**, **`/account`** (sign out, delete my data), **`/robots.txt`**, **`/sitemap.xml`**. The legal pages are starter text in `src/render.js` (`legalPage`); have a lawyer read them.
+- **Security headers** (Content-Security-Policy, HSTS when `PUBLIC_URL` is https), Secure cookie, `sharp` 0.35.6.
+- **Housekeeping** every 6 hours: unpublished drafts and their photos after `DRAFT_DAYS`, old menu versions beyond `KEEP_VERSIONS`, codes after 7 days.
+- **Text orders**: − and + buttons per dish in the order bar; the order survives a reload.
+- Imported drafts (`node src/import.js` without `--publish`) can now be reviewed only by an admin number.
+
+## Backups
+
+```bash
+./backup.sh                       # database dump + photos into ./backups, newest 14 kept
+15 3 * * * /var/www/zipmenu/backup.sh >> /var/log/zipmenu-backup.log 2>&1    # nightly, in crontab
+```
+
+Copy `./backups` to another machine or a cloud bucket; a backup on the same disk does not survive that disk. Restore commands are at the bottom of `backup.sh`.
+
+## Checks
+
+`test/verify.js` walks the verify, upload, publish, claim, lock, search, limits, report and delete flows. Run it only against a throwaway copy with an empty database (it creates and overwrites listings):
+
+```bash
+MOCK_EXTRACT=1 SMS_PROVIDER=log GEOCODE=0 ADMIN_PHONES="(509) 555-0100" SESSION_SECRET=x DATABASE_URL=postgres://… node src/server.js > app.log 2>&1 &
+BASE=http://127.0.0.1:3000 APP_LOG=./app.log DATABASE_URL=postgres://… node test/verify.js
+```
 
 ## Menu JSON
 
@@ -70,7 +117,7 @@ Uploading and publishing need a verified US mobile number: the diner gets a 6-di
 
 Set `SMS_PROVIDER` in `.env` — `log` (testing: code appears in `docker compose logs app`), `textbee`, `twilio` (Verify) or `telnyx` (Verify) — plus `SESSION_SECRET`.
 
-Block a spammer and hide what they uploaded:
+Block a spammer and hide what they uploaded (or use the buttons on `/admin`):
 
 ```bash
 docker compose exec db psql -U zipmenu -c "select p.id, p.e164, count(m.*) uploads from phones p left join menus m on m.uploader_phone_id = p.id group by p.id order by uploads desc limit 20;"
@@ -81,7 +128,7 @@ docker compose exec db psql -U zipmenu -c "update restaurants set is_hidden = tr
 ## Restaurant listings, owners and reviews
 
 - **Listings without a menu** show in the directory and on the map as “Menu needed”, with an *Add this menu* button. The importer lists any row without a website (or whose menu couldn't be read).
-- **Claiming** (`/claim/<id>`): a phone-verified person gets a 6-digit code **called or texted to the restaurant's public phone number** on the listing. Anti-hijack: a person can't claim with a phone number they added to the listing themselves; failures point to `ADMIN_EMAIL`. With Twilio, turn on the **Voice** channel in the Verify service so calls work (landlines).
+- **Claiming** (`/claim/<id>`): when the listing's phone came from imported data, a phone-verified person gets a 6-digit code **called or texted to that number**. Otherwise they send a claim request that an admin approves on `/admin`. With Twilio, turn on the **Voice** channel in the Verify service so calls work (landlines).
 - **Owner tools** (`/owner/<id>`): edit menu (opens the editor), upload new photos, template, text orders (+ receiving number), lock menu (diners can't upload new versions), details, give up ownership. Owners reply to reviews on the restaurant page.
 - **Reviews**: 1–5 stars + comment, verified phone required, one per phone per restaurant (editable/deletable), 5/day per phone, owners can't review their own place. Shown with averages on cards, map popups and as schema.org `AggregateRating`.
 
@@ -124,10 +171,6 @@ docker compose exec app node src/import.js seed/wenatchee-batch2.csv            
 - Everything the browser sends back is re-validated (`src/menu.js`): lengths capped, prices parsed, unknown fields dropped.
 - All text is HTML-escaped on render; JSON in pages is `<`-escaped.
 
-## Next phases
+## Next
 
-1. **Claim by phone** — call/text a code to the restaurant's public number; owner account; then the owner dashboard: edit menu, pick template, hours, text orders, lock menu.
-2. **Seed restaurants** from OpenStreetMap/Overture for the Wenatchee Valley; auto-hide chains via `brand:wikidata`.
-3. **Moderation** — "report this menu", admin hide (`is_hidden`), purge unpublished drafts + photos after 7 days.
-4. **Search** — Postgres full-text (tsvector) once there are a few thousand menus.
-5. QR code poster per restaurant ("Scan for our menu").
+Polish and features from the launch-readiness review: Spanish for the owner flows, search-before-upload, editor gaps (tags, options, reorder, autosave), structured hours, pagination, view counts, embeddable menu, specials, print-ready menus, bulk seeding with a chain filter.
