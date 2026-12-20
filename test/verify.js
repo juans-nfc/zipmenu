@@ -11,17 +11,17 @@ let ipN = 10, pass = 0, failn = 0;
 const ok = (name, cond, detail = '') => { cond ? pass++ : failn++; console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`); };
 
 class User {
-  constructor(phone) { this.phone = phone; this.cookie = ''; this.ip = `10.0.0.${ipN++}`; }
+  constructor(phone) { this.phone = phone; this.jar = {}; this.ip = `10.0.0.${ipN++}`; this.extra = {}; }
+  get cookie() { return Object.entries(this.jar).map(([k, v]) => `${k}=${v}`).join('; '); }
   async req(path, { method = 'GET', json, form, raw } = {}) {
-    const headers = { 'X-Forwarded-For': this.ip };
+    const headers = { 'X-Forwarded-For': this.ip, ...this.extra };
     if (this.cookie) headers.Cookie = this.cookie;
     let body;
     if (json) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(json); }
     if (raw) { headers['Content-Type'] = 'application/json'; body = raw; }
     if (form) body = form;
     const res = await fetch(BASE + path, { method, headers, body, redirect: 'manual' });
-    const sc = res.headers.get('set-cookie');
-    if (sc) this.cookie = sc.split(';')[0];
+    for (const sc of res.headers.getSetCookie?.() || []) { const [kv] = sc.split(';'); const i = kv.indexOf('='); this.jar[kv.slice(0, i)] = kv.slice(i + 1); }
     const text = await res.text();
     let out; try { out = JSON.parse(text); } catch { out = text; }
     return { status: res.status, out, headers: res.headers };
@@ -66,7 +66,7 @@ function lastCode(phone) {
     const db = new Client({ connectionString: process.env.DATABASE_URL }); await db.connect();
     const n = (await db.query(`SELECT (SELECT count(*) FROM menus WHERE status='draft') d, (SELECT max(n) FROM (SELECT count(*) n FROM menus WHERE status='replaced' GROUP BY restaurant_id) x) r, (SELECT count(*) FROM phone_codes) c, (SELECT count(*) FROM menus WHERE status='published') p`)).rows[0];
     const files = fs.readdirSync(process.env.UPLOAD_DIR).length, kept = +(await db.query(`SELECT COALESCE(sum(cardinality(photos)),0) n FROM menus`)).rows[0].n;
-    ok('cleanup removed old drafts and codes, kept published menus', +n.d === 0 && +n.c === 0 && +n.p === 2, JSON.stringify(n));
+    ok('cleanup removed old drafts and codes, kept published menus, kept the recently autosaved draft', +n.d === 1 && +n.c === 0 && +n.p >= 2, JSON.stringify(n));
     ok('cleanup removed the photo files of deleted drafts only', files === kept, `${files} files on disk, ${kept} referenced`);
     await db.end(); console.log(`${pass} passed, ${failn} failed`); process.exit(failn ? 1 : 0);
   }
@@ -194,8 +194,77 @@ function lastCode(phone) {
     const u = await C.upload(); return (await D.req('/review/' + u.key)).status === 403 && (await D.publish(u.key, { sections: [] }, {})).status === 403 && (await D.req('/api/extract/' + u.key)).status === 404;
   })());
 
+
+  // --- Spanish
+  const S = new User('x');
+  const es = (await S.req('/?lang=es')).out;
+  ok('?lang=es shows the Spanish home page and sets a cookie', es.includes('<html lang="es"') && es.includes('Buscar un menú') && !!S.jar.zm_lang);
+  ok('the language is remembered on the next page without ?lang', (await S.req('/add')).out.includes('Agregar un menú') && (await S.req('/owners')).out.includes('Gratis.'));
+  ok('the header switch link goes back to English and is remembered', (await S.req('/owners')).out.includes('hreflang="en"') && (await S.req('/owners?lang=en')).out.includes('<html lang="en"') && (await S.req('/add')).out.includes('Add a menu'));
+  const AL = new User('x'); AL.extra['Accept-Language'] = 'es-MX,es;q=0.9,en;q=0.5';
+  ok('first visit follows the browser language', (await AL.req('/')).out.includes('<html lang="es"'));
+  ok('an explicit English choice beats the browser language', (await AL.req('/?lang=en')).out.includes('<html lang="en"') && (await AL.req('/')).out.includes('<html lang="en"'));
+  S.jar.zm_lang = 'es';
+  const bad = await S.post('/api/verify/start', { phone: '123' });
+  ok('API errors come back in Spanish', bad.status === 400 && /Escriba/.test(bad.out.error), bad.out.error);
+  ok('the menu page uses the remembered language', (await S.req(url)).out.includes('<html lang="es"') && (await S.req(url + '?lang=en')).out.includes('<html lang="en"'));
+  S.jar.zm_lang = 'es';
+  const pagesEs = { owners: (await S.req('/owners?q=a')).out, report: (await S.req('/report?r=1')).out, notfound: (await S.req('/nope')).out };
+  A.jar.zm_lang = 'es';
+  const ownerEs = (await A.req('/owner/1')).out, claimEs = (await A.req('/claim/3')).out;
+  ok('owner tools and claim pages are in Spanish', ownerEs.includes('Herramientas del dueño') && ownerEs.includes('Edición rápida') && claimEs.includes('Enviar una solicitud de reclamo'));
+  ok('the add page (verified) is in Spanish', (await A.req('/add')).out.includes('Elija o tome fotos') && (await A.req('/add')).out.includes('Leer mi menú'));
+  ok('unknown pages say so in Spanish', pagesEs.notfound.includes('No encontramos esa página'));
+  ok('legal pages say they are English only', (await S.req('/terms')).out.includes('solo están en inglés'));
+  const gaps = fs.readFileSync(LOG, 'utf8').split('\n').filter(l => l.includes('[i18n] no Spanish for'));
+  ok('every Spanish page string has a translation', gaps.length === 0, gaps.slice(0, 5).join(' | '));
+  A.jar.zm_lang = 'en';
+
+  // --- search before upload
+  const named = await one('SELECT name, city, state FROM restaurants WHERE id = 1');
+  const lk = await anon.req('/api/lookup?q=' + encodeURIComponent(named.name.slice(0, 4)));
+  ok('lookup finds an existing restaurant by part of its name', lk.status === 200 && lk.out.rows.some(r => r.id === 1 && r.url.includes('/')), JSON.stringify(lk.out).slice(0, 120));
+  ok('lookup narrows by state and ignores one-letter searches', (await anon.req('/api/lookup?q=' + encodeURIComponent(named.name.slice(0, 4)) + '&state=zz')).out.rows.length === 0 && (await anon.req('/api/lookup?q=a')).out.rows.length === 0);
+  await Z.post('/api/admin/restaurant/1', { hidden: true });
+  ok('lookup never shows hidden listings', (await anon.req('/api/lookup?q=' + encodeURIComponent(named.name.slice(0, 4)))).out.rows.every(r => r.id !== 1));
+  await Z.post('/api/admin/restaurant/1', { hidden: false });
+  ok('the add page has the "already here?" box', (await A.req('/add')).out.includes('id="dupes"'));
+
+  // --- editor: tags, options, section notes, order, autosave
+  const ED = await new User('(509) 555-0166').login();
+  const ug = await ED.upload({ name: 'Editor Test Grill', city: 'Wenatchee', state: 'wa', not_chain: 'on' });
+  const dg = await ED.draft(ug.key);
+  const m = JSON.parse(JSON.stringify(dg.menu));
+  m.sections[0].note = { en: 'All plates come with rice', es: '' };
+  m.sections[0].items[0].tags = ['spicy', 'gf', 'bogus'];
+  m.sections[0].items[0].options = { en: 'Choice of meat', es: '' };
+  m.sections.push({ id: '', name: { en: 'Drinks', es: 'Bebidas' }, note: { en: '', es: '' }, items: [{ id: '', name: { en: 'Horchata', es: 'Horchata' }, desc: { en: '', es: '' }, price: 3, price_text: '', options: { en: '', es: '' }, tags: [] }] });
+  const firstName = m.sections[0].name.en;
+  [m.sections[0], m.sections[1]] = [m.sections[1], m.sections[0]];                 // reorder: Drinks first
+  const sv = await ED.post(`/api/review/${ug.key}/save`, { menu: m, restaurant: { ...dg.restaurant, cuisine: 'Mexican' } });
+  ok('autosave stores the draft', sv.status === 200 && !!(await one(`SELECT 1 FROM menus WHERE draft_key = $1 AND saved_at IS NOT NULL`, [ug.key])));
+  const again = await ED.draft(ug.key);
+  ok('a reloaded draft has the autosaved edits: order, note, options, tags', again.menu.sections[0].name.en === 'Drinks' && again.menu.sections[1].note.en === 'All plates come with rice'
+    && again.menu.sections[1].items[0].options.en === 'Choice of meat' && again.menu.sections[1].items[0].tags.join() === 'spicy,gf' && again.restaurant.cuisine === 'Mexican', JSON.stringify(again.menu.sections.map(x => x.name.en)));
+  ok('the AI warnings and "from photo" markers survive an autosave', JSON.stringify(again.found) === JSON.stringify(dg.found) && JSON.stringify(again.warnings) === JSON.stringify(dg.warnings));
+  ok('autosave is for the draft\'s owner only', (await D.post(`/api/review/${ug.key}/save`, { menu: m, restaurant: {} })).status === 403 && (await anon.post(`/api/review/${ug.key}/save`, { menu: m })).status === 401);
+  const pub = await ED.publish(ug.key, again.menu, again.restaurant);
+  const pg = (await anon.req(pub.out.url)).out;
+  ok('published menu shows the tags, options and section note', pub.status === 200 && pg.includes('Spicy') && pg.includes('Gluten-free') && pg.includes('Choice of meat') && pg.includes('All plates come with rice'));
+  const di = pg.indexOf('>Drinks<'), fi = pg.indexOf('>' + firstName + '<');
+  ok('sections appear in the order they were arranged', di > 0 && fi > di, `drinks at ${di}, ${firstName} at ${fi}`);
+  ok('saving after publishing is refused, quietly', (await ED.post(`/api/review/${ug.key}/save`, { menu: m, restaurant: {} })).status === 404 || (await ED.post(`/api/review/${ug.key}/save`, { menu: m, restaurant: {} })).status === 409);
+  const gu = await ED.upload(); const gd = await ED.draft(gu.key);
+  await ED.post(`/api/review/${gu.key}/save`, { menu: gd.menu, restaurant: gd.restaurant });   // left unpublished and recently saved on purpose
+  await db.query(`UPDATE menus SET created_at = now() - interval '9 days' WHERE draft_key = $1`, [gu.key]);
+  // owner quick edit now carries tags, options and notes too
+  const qe2 = await A.post('/api/owner/1/menu', { lang: 'en', sections: [{ id: 's1', name: { en: 'Tacos', es: 'Tacos' }, note: { en: 'Corn tortillas', es: '' }, items: [{ name: { en: 'Al Pastor', es: '' }, price: '3.50', tags: ['popular', 'spicy'], options: { en: 'Add cheese', es: '' } }] }] });
+  const qp = (await anon.req(url)).out;
+  ok('quick edit keeps tags, options and notes, and translates them', qe2.status === 200 && qp.includes('Popular') && qp.includes('Add cheese') && qp.includes('Corn tortillas'), JSON.stringify(qe2.out));
+  ok('the same quick edit reads right in Spanish', (await anon.req(url + '?lang=es')).out.includes('Picante'));
+
   // --- housekeeping: age rows, then the cleanup the server runs every 6 hours (also at start)
-  await db.query(`UPDATE menus SET created_at = now() - interval '9 days' WHERE status = 'draft'`);
+  await db.query(`UPDATE menus SET created_at = now() - interval '9 days' WHERE status = 'draft'`);   // the autosaved one above keeps its recent saved_at and must survive
   await db.query(`UPDATE phone_codes SET created_at = created_at - interval '8 days'`);
   const before = await one(`SELECT (SELECT count(*) FROM menus WHERE status='draft') d, (SELECT count(*) FROM menus WHERE status='replaced') r, (SELECT count(*) FROM phone_codes) c`);
   console.log(`\nbefore cleanup: ${before.d} old draft(s), ${before.r} replaced version(s), ${before.c} code(s) — restart the app, then run with CHECK_CLEANUP=1`);

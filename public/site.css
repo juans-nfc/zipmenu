@@ -198,3 +198,33 @@ button,input,select,textarea{font:inherit}
 @media(max-width:700px){.ad-row{flex-direction:column}.ad-act{max-width:none;justify-content:flex-start}}
 .legal h2{font:800 20px Manrope,sans-serif;margin:22px 0 6px}.legal li{margin:4px 0}
 .cart-lines{flex:1 0 100%}
+
+/* v0.3: language switch in the header */
+.nav .langsw{font-size:14px;font-weight:600;opacity:.85;padding:6px 8px}
+.nav .langsw:hover{opacity:1}
+
+/* v0.3: editor tags, ordering, notes, autosave; add-page matches */
+.mvs{display:flex;gap:4px;align-items:end}
+.mv{min-width:44px;min-height:44px;border:1.5px solid var(--line);border-radius:10px;background:transparent;color:var(--ink);cursor:pointer;font-weight:700}
+.mv:hover:not(:disabled){border-color:var(--zip);color:var(--zip)}
+.mv:disabled{opacity:.3;cursor:default}
+.it .mvs{grid-column:4}
+.it .wide2{grid-column:1/-1}
+.tagrow{display:flex;flex-wrap:wrap;gap:6px}
+.it label.tg{display:inline-flex;grid-template-columns:none;gap:6px;align-items:center;min-height:36px;padding:4px 12px;border:1.5px solid var(--line);border-radius:999px;font-size:13px;font-weight:700;color:var(--ink);cursor:pointer}
+.it label.tg.on{border-color:var(--zip);background:color-mix(in srgb,var(--zip) 12%,transparent);color:var(--zip)}
+.tg input{accent-color:var(--zip)}
+.secnote{margin:8px 0 2px}
+.saved{font-size:13px;color:var(--mute)}.saved.err{color:#c62828}
+.dupes{border:1.5px solid var(--zip);border-radius:12px;padding:12px 14px;display:grid;gap:8px;background:color-mix(in srgb,var(--zip) 6%,transparent)}
+.dupes p{margin:0}
+.dupe{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;padding-top:8px;border-top:1px solid var(--line)}
+.dupe small{display:block;color:var(--mute)}
+.dupe-act{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+@media(max-width:600px){.it .mvs{grid-column:1/-1;justify-content:flex-end}}
+
+.qe-tg{display:inline-flex;gap:6px;align-items:center;min-height:34px;padding:3px 10px;border:1.5px solid var(--line);border-radius:999px;font-size:13px;font-weight:700;cursor:pointer}
+.qe-tg.on{border-color:var(--zip);color:var(--zip)}
+.qe-item .tagrow{margin:6px 0}
+.it label.tg input,.qe-tg input{width:18px;height:18px;min-height:0;padding:0;margin:0;flex:none}
+.it label.tg{white-space:nowrap}

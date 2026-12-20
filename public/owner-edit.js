@@ -7,8 +7,8 @@
   const lang = boot.lang, other = lang === 'es' ? 'en' : 'es';
   const es = lang === 'es';
   const T = es
-    ? { section: 'Sección', item: 'Platillo', price: 'Precio', desc: 'Descripción', soldout: 'Agotado', remove: 'Quitar', up: 'Subir', down: 'Bajar', addItem: '+ Agregar platillo', addSec: '+ Agregar sección', save: 'Guardar y publicar', cancel: 'Cancelar', saving: 'Guardando…', note: 'Cambios en español se traducen al inglés automáticamente.', newSec: 'Nueva sección', confirmLeave: '¿Descartar los cambios?' }
-    : { section: 'Section', item: 'Item', price: 'Price', desc: 'Description', soldout: 'Sold out', remove: 'Remove', up: 'Move up', down: 'Move down', addItem: '+ Add item', addSec: '+ Add section', save: 'Save & publish', cancel: 'Cancel', saving: 'Saving…', note: 'English changes are translated to Spanish automatically.', newSec: 'New section', confirmLeave: 'Discard your changes?' };
+    ? { section: 'Sección', item: 'Platillo', price: 'Precio', desc: 'Descripción', soldout: 'Agotado', remove: 'Quitar', up: 'Subir', down: 'Bajar', addItem: '+ Agregar platillo', addSec: '+ Agregar sección', save: 'Guardar y publicar', cancel: 'Cancelar', saving: 'Guardando…', note: 'Cambios en español se traducen al inglés automáticamente.', newSec: 'Nueva sección', confirmLeave: '¿Descartar los cambios?', secNote: 'Nota bajo la sección', options: 'Opciones (p. ej. tipo de carne)', tags: { spicy: '🌶 Picante', veg: 'Vegetariano', vegan: 'Vegano', gf: 'Sin gluten', new: 'Nuevo', popular: '★ Popular' } }
+    : { section: 'Section', item: 'Item', price: 'Price', desc: 'Description', soldout: 'Sold out', remove: 'Remove', up: 'Move up', down: 'Move down', addItem: '+ Add item', addSec: '+ Add section', save: 'Save & publish', cancel: 'Cancel', saving: 'Saving…', note: 'English changes are translated to Spanish automatically.', newSec: 'New section', confirmLeave: 'Discard your changes?', secNote: 'Note under the section', options: 'Options (e.g. choice of meat)', tags: { spicy: '🌶 Spicy', veg: 'Vegetarian', vegan: 'Vegan', gf: 'Gluten-free', new: 'New', popular: '★ Popular' } };
 
   const body = document.querySelector('.m-body');
   const original = body.innerHTML;
@@ -20,7 +20,7 @@
   function start() {
     state = JSON.parse(JSON.stringify(boot.sections));
     if (!state.length) state.push({ id: '', name: { en: 'Menu', es: 'Menú' }, note: blank(), items: [] });
-    for (const s of state) { s.name ||= blank(); s.note ||= blank(); for (const it of s.items ||= []) { it.name ||= blank(); it.desc ||= blank(); } }
+    for (const s of state) { s.name ||= blank(); s.note ||= blank(); for (const it of s.items ||= []) { it.name ||= blank(); it.desc ||= blank(); it.options ||= blank(); it.tags ||= []; } }
     dirty = false;
     document.body.classList.add('qe-on');
     toggle.hidden = true;
@@ -45,12 +45,15 @@
   function draw() {
     body.innerHTML = state.map((s, si) => `<div class="qe-sec">
       <label class="qe-l">${T.section}<input class="qe-in qe-secname" data-k="${si}.name" value="${esc(s.name[lang])}"></label>
+      <label class="qe-l">${T.secNote}<input class="qe-in" data-k="${si}.note" value="${esc(s.note[lang])}"></label>
       ${s.items.map((it, ii) => `<div class="qe-item${it.soldout ? ' is-so' : ''}">
         <div class="qe-row">
           <label class="qe-l grow">${T.item}<input class="qe-in" data-k="${si}.${ii}.name" value="${esc(it.name[lang])}"></label>
           <label class="qe-l qe-price">${T.price}<input class="qe-in" data-k="${si}.${ii}.price" value="${esc(priceOf(it))}" inputmode="decimal" placeholder="9.50"></label>
         </div>
         <label class="qe-l">${T.desc}<textarea class="qe-in" rows="1" data-k="${si}.${ii}.desc">${esc(it.desc[lang])}</textarea></label>
+        <label class="qe-l">${T.options}<textarea class="qe-in" rows="1" data-k="${si}.${ii}.options">${esc(it.options[lang])}</textarea></label>
+        <div class="tagrow">${Object.entries(T.tags).map(([k, label]) => `<label class="qe-tg${it.tags.includes(k) ? ' on' : ''}"><input type="checkbox" data-k="${si}.${ii}.tag.${k}"${it.tags.includes(k) ? ' checked' : ''}>${label}</label>`).join('')}</div>
         <div class="qe-tools">
           <label class="qe-so"><input type="checkbox" data-k="${si}.${ii}.soldout"${it.soldout ? ' checked' : ''}> ${T.soldout}</label>
           <span class="qe-btns">
@@ -68,8 +71,9 @@
     const k = e.target.dataset.k; if (!k || !state) return;
     dirty = true;
     const p = k.split('.'), s = state[+p[0]];
-    if (p.length === 2) { s.name[lang] = e.target.value; return; }
+    if (p.length === 2) { s[p[1]][lang] = e.target.value; return; }   // section name or note
     const it = s.items[+p[1]], f = p[2];
+    if (f === 'tag') { it.tags = it.tags.filter(x => x !== p[3]); if (e.target.checked) it.tags.push(p[3]); e.target.closest('.qe-tg')?.classList.toggle('on', e.target.checked); return; }
     if (f === 'soldout') { it.soldout = e.target.checked; e.target.closest('.qe-item').classList.toggle('is-so', it.soldout); return; }
     if (f === 'price') {
       const v = e.target.value.trim(), n = parseFloat(v.replace(/[$,\s]/g, ''));

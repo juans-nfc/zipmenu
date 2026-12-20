@@ -163,3 +163,6 @@ CREATE INDEX IF NOT EXISTS reports_status_idx ON reports (status, created_at DES
 -- A claimed restaurant whose current menu was uploaded by its owner is an owner's menu
 UPDATE menus m SET source = 'owner' FROM restaurants r
   WHERE r.current_menu_id = m.id AND r.claimed AND r.owner_phone_id = m.uploader_phone_id AND m.source = 'diner';
+
+-- v0.3: drafts are saved while being edited; keep them for DRAFT_DAYS after the last save
+ALTER TABLE menus ADD COLUMN IF NOT EXISTS saved_at TIMESTAMPTZ;

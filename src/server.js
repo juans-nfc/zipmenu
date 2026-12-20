@@ -9,8 +9,10 @@ const { q, migrate } = require('./db');
 const { extractMenu, prepareImage } = require('./extract');
 const { STATES, TEMPLATES, restaurantUrl } = require('./util');
 const R = require('./render');
+const i18n = require('./i18n');
 const geo = require('./geocode');
 const { publishDraft, PublishError, menuText } = require('./publish');
+const { sanitizeMenu, sanitizeRestaurant } = require('./menu');
 const phone = require('./phone');
 const reviews = require('./reviews');
 const owner = require('./owner');
@@ -49,6 +51,7 @@ app.use((req, res, next) => {
 });
 app.use('/static', express.static(path.join(__dirname, '..', 'public'), { maxAge: '1h' }));
 app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d', fallthrough: false, setHeaders: res => res.set('X-Robots-Tag', 'noindex') }));
+app.use(i18n.middleware);   // picks English or Spanish for every page and API message below
 
 const send = (res, { status, html }) => res.status(status).type('html').send(html);
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -296,6 +299,35 @@ app.post('/api/review/:key/publish', express.json({ limit: '1mb' }), wrap(async 
   }
 }));
 
+// Autosave while editing a draft. Only the person who owns the draft can save it, and only until it is published.
+app.post('/api/review/:key/save', express.json({ limit: '1mb' }), wrap(async (req, res) => {
+  const p = await phone.currentPhone(req);
+  if (!p) return res.status(401).json({ error: 'Verify your mobile number first.', needVerify: true });
+  const d = (await q(`SELECT id, data, uploader_phone_id, status FROM menus WHERE draft_key = $1`, [req.params.key])).rows[0];
+  if (!d) return res.status(404).json({ error: 'This draft was already published or has expired.' });
+  if (d.uploader_phone_id ? d.uploader_phone_id !== p.id : !p.isAdmin) return res.status(403).json({ error: 'Only the person who uploaded this menu can publish it.' });
+  if (d.status !== 'draft') return res.status(409).json({ error: 'This draft was already published or has expired.' });
+  const menu = sanitizeMenu(req.body?.menu);
+  const data = { ...d.data, sections: menu.sections, restaurant: sanitizeRestaurant(req.body?.restaurant) };
+  await q(`UPDATE menus SET data = $2, saved_at = now() WHERE id = $1 AND status = 'draft'`, [d.id, data]);
+  res.json({ ok: true });
+}));
+
+// "Is it already here?" while typing a restaurant name on the add page
+const lookupLimit = rateLimit({ windowMs: 60 * 1000, limit: 60, standardHeaders: 'draft-7', legacyHeaders: false, message: { error: 'Too many tries. Try again in an hour.' } });
+app.get('/api/lookup', lookupLimit, wrap(async (req, res) => {
+  const name = String(req.query.q || '').trim().slice(0, 80);
+  if (name.length < 2) return res.json({ rows: [] });
+  const esc = s => s.replace(/[%_\\]/g, '\\$&');
+  const state = String(req.query.state || '').toLowerCase().slice(0, 2), city = String(req.query.city || '').trim().slice(0, 80);
+  const rows = (await q(
+    `SELECT id, slug, name, city, city_slug, state, cuisine, claimed, menu_locked, (current_menu_id IS NOT NULL) AS has_menu
+     FROM restaurants WHERE NOT is_hidden AND name ILIKE $1 AND ($2 = '' OR state = $2) AND ($3 = '' OR city ILIKE $4)
+     ORDER BY (lower(name) LIKE lower($5) || '%') DESC, (current_menu_id IS NOT NULL) DESC, name LIMIT 6`,
+    ['%' + esc(name) + '%', state, city, '%' + esc(city) + '%', esc(name)])).rows;
+  res.json({ rows: rows.map(r => ({ id: r.id, name: r.name, city: r.city, state: r.state, cuisine: r.cuisine || '', url: restaurantUrl(r), hasMenu: r.has_menu, claimed: r.claimed, locked: r.menu_locked })) });
+}));
+
 app.get('/owners', wrap(async (req, res) => {
   const qs = String(req.query.q || '').trim().slice(0, 80);
   const rows = qs ? (await q(`SELECT id, name, city, state, cuisine, claimed FROM restaurants
@@ -345,7 +377,7 @@ app.get('/:state/:city/:slug', wrap(async (req, res, next) => {
   const menu = r.current_menu_id ? (await q('SELECT * FROM menus WHERE id = $1', [r.current_menu_id])).rows[0] : null;
   const p = await phone.currentPhone(req);
   const rv = await reviews.forRestaurant(r.id);
-  const lang = req.query.lang === 'es' ? 'es' : 'en';
+  const lang = req.lang;
   const template = TEMPLATE_IDS.has(req.query.t) ? req.query.t : (TEMPLATE_IDS.has(r.template) ? r.template : 'classic');
   const qr = await QR.toString(SITE + restaurantUrl(r), { ...qrOpts, type: 'svg' });
   res.type('html').send(R.menuPage({ r, menu, lang, template, qr, reviews: rv, me: p ? { id: p.id, isOwner: r.owner_phone_id === p.id } : null }));
@@ -375,7 +407,7 @@ const DRAFT_DAYS = +process.env.DRAFT_DAYS || 7;
 const KEEP_VERSIONS = +process.env.KEEP_VERSIONS || 5;
 async function cleanup() {
   // Unpublished drafts and failed reads (and their photos) after DRAFT_DAYS; old versions beyond the last KEEP_VERSIONS; used codes
-  const dead = (await q(`DELETE FROM menus WHERE status IN ('draft','failed','processing') AND created_at < now() - ($1 || ' days')::interval RETURNING photos`, [DRAFT_DAYS])).rows;
+  const dead = (await q(`DELETE FROM menus WHERE status IN ('draft','failed','processing') AND COALESCE(saved_at, created_at) < now() - ($1 || ' days')::interval RETURNING photos`, [DRAFT_DAYS])).rows;
   const old = (await q(`DELETE FROM menus WHERE id IN (
       SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY restaurant_id ORDER BY published_at DESC NULLS LAST, id DESC) n
                       FROM menus WHERE status = 'replaced') x WHERE n > $1) RETURNING photos`, [KEEP_VERSIONS])).rows;

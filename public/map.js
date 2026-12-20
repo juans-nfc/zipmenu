@@ -2,10 +2,12 @@
 (() => {
   const boot = JSON.parse(document.getElementById('points').textContent);
   const $ = id => document.getElementById(id);
+  const ES = document.documentElement.lang === 'es';
+  const t = (en, es) => (ES ? es : en);
   const split = $('split'), list = $('list'), areaBtn = $('area');
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const hue = s => [...String(s).toLowerCase()].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
-  const fmt = d => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const fmt = d => new Date(d).toLocaleDateString(ES ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   const PIN = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 45s15-14.5 15-26a15 15 0 0 0-30 0c0 11.5 15 26 15 26z" fill="#e8461e" stroke="#fff" stroke-width="2.5"/><path d="M17.5 12.5h13l-13 13h13" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
   let map, layer, meDot = null, markers = new Map(), quiet = true, userTouched = false;
@@ -63,7 +65,7 @@
     const pts = rows.filter(r => r.lat != null);
     for (const r of pts) {
       const m = L.marker([r.lat, r.lng], { icon, title: r.name, riseOnHover: true })
-        .bindPopup(`<b>${esc(r.name)}</b>${r.rating ? ` <span class="rt">★ ${r.rating}</span>` : ''}<br><span>${esc([r.cuisine, r.city + ', ' + r.state.toUpperCase()].filter(Boolean).join(' · '))}</span><br><a href="${esc(r.url)}">${r.hasMenu ? 'View menu →' : 'No menu yet · add it →'}</a>`);
+        .bindPopup(`<b>${esc(r.name)}</b>${r.rating ? ` <span class="rt">★ ${r.rating}</span>` : ''}<br><span>${esc([r.cuisine, r.city + ', ' + r.state.toUpperCase()].filter(Boolean).join(' · '))}</span><br><a href="${esc(r.url)}">${r.hasMenu ? t('View menu →', 'Ver menú →') : t('No menu yet · add it →', 'Sin menú aún · agréguelo →')}</a>`);
       m.on('click', () => hot(r.id, true));
       m.addTo(layer); markers.set(String(r.id), m);
     }
@@ -91,9 +93,9 @@
       <span class="mono" style="--h:${hue(r.cuisine || r.name)}">${esc((r.name.match(/[A-Za-z0-9]/) || ['?'])[0].toUpperCase())}</span>
       <span class="card-txt"><b>${esc(r.name)}</b>
         <span>${esc([r.cuisine, r.city + ', ' + r.state.toUpperCase()].filter(Boolean).join(' · '))}</span>
-        <small>${r.rating ? `<i class="rt">★ ${r.rating}</i> (${r.reviews}) · ` : ''}${r.claimed ? '<i class="ok">✓ Owner</i> · ' : ''}${r.hasMenu ? 'Updated ' + fmt(r.updated) : '<i class="need">Menu needed</i>'}</small></span></a>`).join('')
-      : '<div class="empty"><p>No menus in this area yet.</p><a class="btn" href="/add">Add the first one</a></div>';
-    $('count').textContent = `${rows.length}${rows.length === 300 ? '+' : ''} restaurant${rows.length === 1 ? '' : 's'} in this area`;
+        <small>${r.rating ? `<i class="rt">★ ${r.rating}</i> (${r.reviews}) · ` : ''}${r.claimed ? `<i class="ok">✓ ${t('Owner', 'Dueño')}</i> · ` : ''}${r.hasMenu ? t('Updated ', 'Actualizado ') + fmt(r.updated) : `<i class="need">${t('Menu needed', 'Falta el menú')}</i>`}</small></span></a>`).join('')
+      : `<div class="empty"><p>${t('No menus in this area yet.', 'Todavía no hay menús en esta zona.')}</p><a class="btn" href="/add">${t('Add the first one', 'Agregue el primero')}</a></div>`;
+    $('count').textContent = `${rows.length}${rows.length === 300 ? '+' : ''} ` + (ES ? `restaurante${rows.length === 1 ? '' : 's'} en esta zona` : `restaurant${rows.length === 1 ? '' : 's'} in this area`);
   }
 
   async function searchArea(widen = 0) {
@@ -101,7 +103,7 @@
     map.invalidateSize();
     const b = map.getBounds();
     const p = new URLSearchParams({ bbox: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(n => n.toFixed(5)).join(','), q: boot.filters.q || '', cuisine: boot.filters.cuisine || '' });
-    areaBtn.disabled = true; areaBtn.textContent = 'Searching…';
+    areaBtn.disabled = true; areaBtn.textContent = t('Searching…', 'Buscando…');
     try {
       const res = await fetch('/api/map?' + p);
       const out = await res.json();
@@ -110,18 +112,18 @@
       if (!out.rows.length && widen < 2) { quiet = true; map.setZoom(map.getZoom() - 2, { animate: false }); setTimeout(() => { quiet = false; }, 400); return searchArea(widen + 1); }
       draw(out.rows, false); cards(out.rows);
       areaBtn.hidden = true;
-    } catch { areaBtn.textContent = 'Try again'; }
-    finally { areaBtn.disabled = false; if (areaBtn.textContent === 'Searching…') areaBtn.textContent = 'Search this area'; }
+    } catch { areaBtn.textContent = t('Try again', 'Reintentar'); }
+    finally { areaBtn.disabled = false; if (areaBtn.textContent === t('Searching…', 'Buscando…')) areaBtn.textContent = t('Search this area', 'Buscar en esta zona'); }
   }
   areaBtn.addEventListener('click', () => searchArea(2));   // a hand-picked area is searched as is, without zooming out
 
   // ----- near me -----
   $('near').addEventListener('click', () => {
     const btn = $('near');
-    if (!navigator.geolocation) { btn.textContent = 'Location unavailable'; return; }
-    btn.textContent = 'Locating…';
+    if (!navigator.geolocation) { btn.textContent = t('Location unavailable', 'Ubicación no disponible'); return; }
+    btn.textContent = t('Locating…', 'Ubicando…');
     navigator.geolocation.getCurrentPosition(pos => {
-      btn.textContent = 'Near me';
+      btn.textContent = t('Near me', 'Cerca de mí');
       if (matchMedia('(max-width: 899px)').matches) setView('map');
       initMap();
       userTouched = true;
@@ -133,7 +135,7 @@
         if (meDot) meDot.remove();
         meDot = L.circleMarker([pos.coords.latitude, pos.coords.longitude], { radius: 7, color: '#fff', weight: 3, fillColor: '#2f6fed', fillOpacity: 1 }).addTo(map);
       });
-    }, () => { btn.textContent = 'Location blocked'; setTimeout(() => btn.textContent = 'Near me', 2500); }, { timeout: 10000, maximumAge: 60000 });
+    }, () => { btn.textContent = t('Location blocked', 'Ubicación bloqueada'); setTimeout(() => btn.textContent = t('Near me', 'Cerca de mí'), 2500); }, { timeout: 10000, maximumAge: 60000 });
   });
 
   // Desktop shows list and map side by side, so start the map right away

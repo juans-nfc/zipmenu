@@ -1,5 +1,6 @@
 // Server-side HTML for every ZipMenu page.
 const { STATES, TEMPLATES, esc, money, tr, restaurantUrl } = require('./util');
+const { t, tt, tn, lang: curLang, here: hereUrl, locale } = require('./i18n');
 
 const FONTS = 'https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Source+Sans+3:wght@400;600;700&family=Alfa+Slab+One&family=Caveat:wght@600;700&family=Manrope:wght@500;700;800&display=swap';
 const SITE = process.env.PUBLIC_URL || 'https://zipmenu.com';
@@ -12,7 +13,9 @@ const jsonForScript = o => JSON.stringify(o).replace(/</g, '\\u003c');
 const PIN = `<svg class="pin" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 45s15-14.5 15-26a15 15 0 0 0-30 0c0 11.5 15 26 15 26z" fill="#e8461e"/><path d="M17.5 12.5h13l-13 13h13" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const LOGO = `<a class="logo" href="/" aria-label="ZipMenu home">${PIN}<span><b>zip</b>menu</span></a>`;
 
-function page({ title, desc = '', body, lang = 'en', head = '', canonical = '', scripts = [], bodyClass = '', noindex = false }) {
+function page({ title, desc = '', body, lang = curLang(), head = '', canonical = '', scripts = [], bodyClass = '', noindex = false }) {
+  const other = lang === 'es' ? 'en' : 'es';
+  const sw = hereUrl() + (hereUrl().includes('?') ? '&' : '?') + 'lang=' + other;
   return `<!DOCTYPE html>
 <html lang="${lang}">
 <head>
@@ -33,12 +36,12 @@ ${head}
 </head>
 <body class="${bodyClass}">
 <header class="nav"><div class="nav-in">${LOGO}
-<nav><a href="/#results">Find a menu</a><a class="btn" href="/add">Add a menu</a></nav></div></header>
+<nav><a href="/#results">${t('Find a menu')}</a><a class="langsw" href="${esc(sw)}" hreflang="${other}" lang="${other}" title="${other === 'es' ? 'Español' : 'English'}">${other === 'es' ? 'Español' : 'English'}</a><a class="btn" href="/add">${t('Add a menu')}</a></nav></div></header>
 ${body}
 <footer class="foot"><div class="foot-in">
-  <div>${LOGO}<p>Free menus for small, local restaurants. Uploaded by diners and owners — prices may change.</p></div>
-  <nav><a href="/">Directory</a><a href="/add">Add a menu</a><a href="/owners">For restaurant owners</a>
-    <a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/content-policy">Content policy</a><a href="/account">Your data</a></nav>
+  <div>${LOGO}<p>${t('Free menus for small, local restaurants. Uploaded by diners and owners — prices may change.')}</p></div>
+  <nav><a href="/">${t('Directory')}</a><a href="/add">${t('Add a menu')}</a><a href="/owners">${t('For restaurant owners')}</a>
+    <a href="/terms">${t('Terms')}</a><a href="/privacy">${t('Privacy')}</a><a href="/content-policy">${t('Content policy')}</a><a href="/account">${t('Your data')}</a></nav>
 </div></footer>
 ${scripts.map(s => `<script src="${s}${s.includes('?') ? '' : '?v=' + V}" defer></script>`).join('')}
 </body>
@@ -46,14 +49,14 @@ ${scripts.map(s => `<script src="${s}${s.includes('?') ? '' : '?v=' + V}" defer>
 }
 
 // ---------- Directory ----------
-const fmtDate = d => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const fmtDate = d => new Date(d).toLocaleDateString(locale(), { month: 'short', day: 'numeric', year: 'numeric' });
 
 function card(r) {
   return `<a class="card" href="${esc(r.url)}" data-id="${r.id}">
     <span class="mono" style="--h:${hue(r.cuisine || r.name)}">${esc((r.name.match(/[A-Za-z0-9]/) || ['?'])[0].toUpperCase())}</span>
     <span class="card-txt"><b>${esc(r.name)}</b>
       <span>${esc([r.cuisine, `${r.city}, ${r.state.toUpperCase()}`].filter(Boolean).join(' · '))}</span>
-      <small>${r.rating ? `<i class="rt">★ ${r.rating}</i> (${r.reviews}) · ` : ''}${r.claimed ? '<i class="ok">✓ Owner</i> · ' : ''}${r.hasMenu ? `Updated ${fmtDate(r.updated)}` : '<i class="need">Menu needed</i>'}</small></span>
+      <small>${r.rating ? `<i class="rt">★ ${r.rating}</i> (${r.reviews}) · ` : ''}${r.claimed ? `<i class="ok">✓ ${t('Owner')}</i> · ` : ''}${r.hasMenu ? `${t('Updated')} ${fmtDate(r.updated)}` : `<i class="need">${t('Menu needed')}</i>`}</small></span>
   </a>`;
 }
 const hue = s => [...String(s).toLowerCase()].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
@@ -66,38 +69,38 @@ function directory({ rows, filters, cities, cuisines, heading }) {
   const points = rows.filter(r => r.lat != null);
   const filtered = f.q || f.state || f.city || f.cuisine;
   return page({
-    title: heading ? `${heading} menus — ZipMenu` : 'ZipMenu — menus from small local restaurants',
-    desc: 'Find menus from small, local restaurants on a map. Free for restaurants — snap a photo of a menu and it goes online in seconds.',
+    title: heading ? `${heading} ${t('menus')} — ZipMenu` : t('ZipMenu — menus from small local restaurants'),
+    desc: t('Find menus from small, local restaurants on a map. Free for restaurants — snap a photo of a menu and it goes online in seconds.'),
     canonical: heading ? `/${f.state}/${f.city}` : '/',
     bodyClass: 'home',
     head: `<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" crossorigin>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" crossorigin defer></script>`,
     body: `<section class="hero"><div class="hero-in">
-  <p class="kicker">${PIN} ${heading ? 'Local menus' : 'Free · local · no chains'}</p>
-  <h1>${heading ? esc(heading) + ' menus' : 'Menus from the places <em>down the street</em>'}</h1>
-  <p class="lede">Find a menu, see it on the map, order by text. See one that's missing? Snap a photo — it's online in under a minute.</p>
+  <p class="kicker">${PIN} ${heading ? t('Local menus') : t('Free · local · no chains')}</p>
+  <h1>${heading ? esc(heading) + ' ' + t('menus') : t('Menus from the places <em>down the street</em>')}</h1>
+  <p class="lede">${t("Find a menu, see it on the map, order by text. See one that's missing? Snap a photo — it's online in under a minute.")}</p>
   <form class="search" method="get" action="/#results">
-    <input name="q" type="search" placeholder="Tacos, pho, pizza, restaurant name…" value="${esc(f.q)}" aria-label="Search">
-    <select name="state" aria-label="State"><option value="">Any state</option>${stateOpts}</select>
-    <select name="city" aria-label="City"><option value="">Any city</option>${cityOpts}</select>
-    <select name="cuisine" aria-label="Cuisine"><option value="">Any cuisine</option>${cuisineOpts}</select>
-    <button>Search</button>
+    <input name="q" type="search" placeholder="${t('Tacos, pho, pizza, restaurant name…')}" value="${esc(f.q)}" aria-label="${t('Search')}">
+    <select name="state" aria-label="${t('State')}"><option value="">${t('Any state')}</option>${stateOpts}</select>
+    <select name="city" aria-label="${t('City')}"><option value="">${t('Any city')}</option>${cityOpts}</select>
+    <select name="cuisine" aria-label="${t('Cuisine')}"><option value="">${t('Any cuisine')}</option>${cuisineOpts}</select>
+    <button>${t('Search')}</button>
   </form>
 </div></section>
 <section class="results" id="results">
   <div class="bar">
-    <p id="count" class="count">${rows.length ? `${rows.length}${rows.length === 200 ? '+' : ''} restaurant${rows.length === 1 ? '' : 's'}${filtered ? ' match' : ''}` : ''}</p>
+    <p id="count" class="count">${rows.length ? `${rows.length}${rows.length === 200 ? '+' : ''} ${t(rows.length === 1 ? 'restaurant' : 'restaurants')}${filtered ? ' ' + t(rows.length === 1 ? 'matches' : 'match') : ''}` : ''}</p>
     <div class="bar-act">
-      <button type="button" class="chip" id="near">Near me</button>
-      <div class="seg" role="group" aria-label="View"><button type="button" id="v-list" aria-pressed="true">List</button><button type="button" id="v-map" aria-pressed="false">Map</button></div>
+      <button type="button" class="chip" id="near">${t('Near me')}</button>
+      <div class="seg" role="group" aria-label="${t('View')}"><button type="button" id="v-list" aria-pressed="true">${t('List')}</button><button type="button" id="v-map" aria-pressed="false">${t('Map')}</button></div>
     </div>
   </div>
   <div class="split" id="split" data-view="list">
     <div class="list" id="list">${rows.length ? rows.map(card).join('') :
-      `<div class="empty"><p>No menus here yet.</p><a class="btn" href="/add">Be the first — add a menu</a></div>`}</div>
-    <div class="mapwrap"><div id="map" role="region" aria-label="Map of restaurants"></div>
-      <button type="button" id="area" class="area" hidden>Search this area</button>
-      ${points.length ? '' : '<p class="mapnote" id="mapnote">Restaurants appear on the map once their address is located.</p>'}</div>
+      `<div class="empty"><p>${t('No menus here yet.')}</p><a class="btn" href="/add">${t('Be the first — add a menu')}</a></div>`}</div>
+    <div class="mapwrap"><div id="map" role="region" aria-label="${t('Map of restaurants')}"></div>
+      <button type="button" id="area" class="area" hidden>${t('Search this area')}</button>
+      ${points.length ? '' : `<p class="mapnote" id="mapnote">${t('Restaurants appear on the map once their address is located.')}</p>`}</div>
   </div>
 </section>
 <script id="points" type="application/json">${jsonForScript({ rows: points, filters: f, cartoKey: process.env.CARTO_KEY || '' })}</script>`,
@@ -107,50 +110,51 @@ function directory({ rows, filters, cities, cuisines, heading }) {
 
 // ---------- Add a menu ----------
 function addPage({ restaurant, phone, next = '' }) {
-  const stateOpts = '<option value="">From menu</option>' + Object.entries(STATES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+  const stateOpts = `<option value="">${t('From menu')}</option>` + Object.entries(STATES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
   const verify = `<form id="verifyForm" class="stack-form verify" data-next="${esc(next)}">
-    <h2>First, verify your mobile number</h2>
-    <p class="muted">To keep ZipMenu free of spam, everyone who adds a menu confirms a mobile number once. We never show it or share it.</p>
+    <h2>${t('First, verify your mobile number')}</h2>
+    <p class="muted">${t('To keep ZipMenu free of spam, everyone who adds a menu confirms a mobile number once. We never show it or share it.')}</p>
     <div id="vStep1">
-      <label><span>Mobile number</span><input id="vPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(509) 555-0142" maxlength="20" required></label>
+      <label><span>${t('Mobile number')}</span><input id="vPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(509) 555-0142" maxlength="20" required></label>
       ${TURNSTILE_SITE_KEY ? `<div id="vHuman" data-sitekey="${esc(TURNSTILE_SITE_KEY)}"></div>` : ''}
-      <button class="btn big" id="vSend" type="submit">Text me a code</button>
-      <p class="fine">We'll send one text with a 6-digit code. Message and data rates may apply. Reply STOP to opt out. By continuing you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
+      <button class="btn big" id="vSend" type="submit">${t('Text me a code')}</button>
+      <p class="fine">${t("We'll send one text with a 6-digit code. Message and data rates may apply. Reply STOP to opt out. By continuing you agree to the <a href=\"/terms\">Terms</a> and <a href=\"/privacy\">Privacy Policy</a>.")}</p>
     </div>
     <div id="vStep2" hidden>
-      <p>We texted a code to <b id="vMasked"></b>. <button type="button" class="link" id="vChange">Change number</button></p>
-      <label><span>6-digit code</span><input id="vCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="8" placeholder="123456"></label>
-      <button class="btn big" id="vCheck" type="button">Verify</button>
-      <p><button type="button" class="link" id="vResend">Send a new code</button></p>
+      <p>${t('We texted a code to')} <b id="vMasked"></b>. <button type="button" class="link" id="vChange">${t('Change number')}</button></p>
+      <label><span>${t('6-digit code')}</span><input id="vCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="8" placeholder="123456"></label>
+      <button class="btn big" id="vCheck" type="button">${t('Verify')}</button>
+      <p><button type="button" class="link" id="vResend">${t('Send a new code')}</button></p>
     </div>
     <p id="vStatus" class="status" role="status"></p>
   </form>`;
-  const upload = `<p class="verified">✓ Verified ${esc(phone?.masked || '')} · <button type="button" class="link" id="vForget">Use a different number</button></p>
+  const upload = `<p class="verified">✓ ${t('Verified')} ${esc(phone?.masked || '')} · <button type="button" class="link" id="vForget">${t('Use a different number')}</button></p>
   <form id="addForm" class="stack-form">
     ${restaurant ? `<input type="hidden" name="restaurant_id" value="${restaurant.id}">` : ''}
     <label class="drop" id="drop">
       <input id="photos" name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple required>
-      <span><b>Choose or take photos</b><br><small>Up to ${process.env.MAX_PHOTOS || 6} pages · JPG, PNG or WebP</small></span>
+      <span><b>${t('Choose or take photos')}</b><br><small>${t('Up to {n} pages · JPG, PNG or WebP', { n: process.env.MAX_PHOTOS || 6 })}</small></span>
     </label>
     <div id="thumbs" class="thumbs"></div>
     ${restaurant ? '' : `
-    <p class="muted">Name, address and phone are read off the menu. Fill these in only if the menu doesn't show them — you can fix anything on the next screen.</p>
-    <label><span>Restaurant name <small>(optional)</small></span><input name="name" maxlength="120"></label>
+    <p class="muted">${t("Name, address and phone are read off the menu. Fill these in only if the menu doesn't show them — you can fix anything on the next screen.")}</p>
+    <label><span>${t('Restaurant name')} <small>(${t('optional')})</small></span><input name="name" maxlength="120"></label>
+    <div id="dupes" class="dupes" hidden aria-live="polite"></div>
     <div class="two">
-      <label><span>City <small>(optional)</small></span><input name="city" maxlength="80" placeholder="Wenatchee"></label>
-      <label><span>State <small>(optional)</small></span><select name="state">${stateOpts}</select></label>
+      <label><span>${t('City')} <small>(${t('optional')})</small></span><input name="city" maxlength="80" placeholder="Wenatchee"></label>
+      <label><span>${t('State')} <small>(${t('optional')})</small></span><select name="state">${stateOpts}</select></label>
     </div>
-    <label class="check"><input type="checkbox" name="not_chain" required> This is a local restaurant, not a national chain</label>`}
-    <button class="btn big" id="go">Read my menu</button>
+    <label class="check"><input type="checkbox" name="not_chain" required> ${t('This is a local restaurant, not a national chain')}</label>`}
+    <button class="btn big" id="go">${t('Read my menu')}</button>
     <p id="status" class="status" role="status"></p>
   </form>`;
   return page({
-    title: 'Add a menu — ZipMenu',
+    title: t('Add a menu') + ' — ZipMenu',
     noindex: !!next,
     body: `<section class="wrap narrow">
-  ${next && !phone ? `<h1>Verify your mobile number</h1><p class="muted">Reviews, publishing and claiming a restaurant need a verified number. It takes a minute and you stay verified for 30 days.</p>${verify}` : `
-  <h1>${restaurant ? `Update the menu for ${esc(restaurant.name)}` : 'Add a menu'}</h1>
-  <p class="muted">Take a photo of each page of the menu. Our AI reads it, then you check it before it goes live.</p>
+  ${next && !phone ? `<h1>${t('Verify your mobile number')}</h1><p class="muted">${t('Reviews, publishing and claiming a restaurant need a verified number. It takes a minute and you stay verified for 30 days.')}</p>${verify}` : `
+  <h1>${restaurant ? t('Update the menu for {name}', { name: restaurant.name }) : t('Add a menu')}</h1>
+  <p class="muted">${t('Take a photo of each page of the menu. Our AI reads it, then you check it before it goes live.')}</p>
   ${phone ? upload : verify}`}
 </section>`,
     scripts: [...(TURNSTILE_SITE_KEY ? ['https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'] : []), '/static/add.js']
@@ -176,12 +180,12 @@ function reviewPage({ draft, restaurant }) {
     states: STATES
   };
   return page({
-    title: 'Check the menu — ZipMenu',
+    title: t('Check the menu') + ' — ZipMenu',
     noindex: true,
     body: `<section class="wrap">
-  <h1>Check the menu</h1>
-  <p class="muted">Fix anything the AI misread, then publish. Compare against your photos below.</p>
-  <div id="review"><p>Loading editor…</p></div>
+  <h1>${t('Check the menu')}</h1>
+  <p class="muted">${t('Fix anything the AI misread, then publish. Compare against your photos below.')}</p>
+  <div id="review"><p>${t('Loading editor…')}</p></div>
 </section>
 <script id="boot" type="application/json">${jsonForScript(boot)}</script>`,
     scripts: ['/static/review.js']
@@ -346,42 +350,42 @@ h1{font:800 44px/1.05 Manrope,sans-serif;letter-spacing:-1px;margin:0 0 6px}
 // ---------- For restaurant owners ----------
 function ownersPage({ q, rows }) {
   const perks = [
-    ['Your menu, online free', 'Snap a photo of your menu. AI turns it into a clean web menu in English and Spanish. No cost, no contract.'],
-    ['Pick a look', 'Choose a template that fits your place: Classic, Cantina, Chalkboard or Modern.'],
-    ['Orders by text', 'Diners tap dishes and send the order to your phone as a text. No apps, no fees.'],
-    ['QR codes and posters', 'Print a QR poster for tables and windows. It always opens your latest menu.'],
-    ['Lock your menu', 'Only you can change it. Diners can still suggest updates by uploading photos while it’s unlocked.'],
-    ['Reply to reviews', 'Reviewers verify their phone, so reviews come from real people. Thank them or answer questions.']
+    [t('Your menu, online free'), t('Snap a photo of your menu. AI turns it into a clean web menu in English and Spanish. No cost, no contract.')],
+    [t('Pick a look'), t('Choose a template that fits your place: Classic, Cantina, Chalkboard or Modern.')],
+    [t('Orders by text'), t('Diners tap dishes and send the order to your phone as a text. No apps, no fees.')],
+    [t('QR codes and posters'), t('Print a QR poster for tables and windows. It always opens your latest menu.')],
+    [t('Lock your menu'), t('Only you can change it. Diners can still suggest updates by uploading photos while it’s unlocked.')],
+    [t('Reply to reviews'), t('Reviewers verify their phone, so reviews come from real people. Thank them or answer questions.')]
   ];
   const results = q ? (rows.length ? rows.map(r => `<a class="card" href="/claim/${r.id}">
       <span class="mono" style="--h:${hue(r.cuisine || r.name)}">${esc((r.name.match(/[A-Za-z0-9]/) || ['?'])[0].toUpperCase())}</span>
       <span class="card-txt"><b>${esc(r.name)}</b><span>${esc([r.cuisine, `${r.city}, ${r.state.toUpperCase()}`].filter(Boolean).join(' · '))}</span>
-      <small>${r.claimed ? '<i class="ok">Already claimed</i>' : '<i class="need">Claim this restaurant →</i>'}</small></span></a>`).join('')
-    : `<div class="empty"><p>We couldn't find “${esc(q)}”.</p><a class="btn" href="/add">Add your menu, then claim it</a></div>`) : '';
+      <small>${r.claimed ? `<i class="ok">${t('Already claimed')}</i>` : `<i class="need">${t('Claim this restaurant →')}</i>`}</small></span></a>`).join('')
+    : `<div class="empty"><p>${t("We couldn't find “{q}”.", { q })}</p><a class="btn" href="/add">${t('Add your menu, then claim it')}</a></div>`) : '';
   return page({
-    title: 'For restaurant owners — ZipMenu',
-    desc: 'Claim your restaurant on ZipMenu: a free online menu in English and Spanish, text ordering, QR posters and verified reviews.',
+    title: t('For restaurant owners') + ' — ZipMenu',
+    desc: t('Claim your restaurant on ZipMenu: a free online menu in English and Spanish, text ordering, QR posters and verified reviews.'),
     canonical: '/owners',
     body: `<section class="hero"><div class="hero-in">
-  <p class="kicker">${PIN} For restaurant owners</p>
-  <h1>Your menu online. <em>Free.</em></h1>
-  <p class="lede">ZipMenu is free for small, local restaurants. Find your restaurant, prove it's yours with a quick phone call, and take over your page.</p>
+  <p class="kicker">${PIN} ${t('For restaurant owners')}</p>
+  <h1>${t('Your menu online. <em>Free.</em>')}</h1>
+  <p class="lede">${t("ZipMenu is free for small, local restaurants. Find your restaurant, prove it's yours with a quick phone call, and take over your page.")}</p>
   <form class="search owners-search" method="get" action="/owners#find">
-    <input name="q" type="search" placeholder="Your restaurant's name" value="${esc(q)}" aria-label="Restaurant name" required>
-    <button>Find my restaurant</button>
+    <input name="q" type="search" placeholder="${t("Your restaurant's name")}" value="${esc(q)}" aria-label="${t('Restaurant name')}" required>
+    <button>${t('Find my restaurant')}</button>
   </form>
 </div></section>
 <section class="wrap" id="find">
-  ${q ? `<h2 class="sec-title">Results</h2><div class="grid">${results}</div>` : ''}
-  <h2 class="sec-title">What you get</h2>
+  ${q ? `<h2 class="sec-title">${t('Results')}</h2><div class="grid">${results}</div>` : ''}
+  <h2 class="sec-title">${t('What you get')}</h2>
   <div class="perks">${perks.map(([t, d]) => `<div class="perk"><b>${t}</b><p>${d}</p></div>`).join('')}</div>
-  <h2 class="sec-title">How claiming works</h2>
+  <h2 class="sec-title">${t('How claiming works')}</h2>
   <ol class="steps">
-    <li><b>Find your restaurant</b> above. Not listed? <a href="/add">Add your menu</a> first; it takes a minute.</li>
-    <li><b>Verify your mobile number</b> with a text code, so we know who you are.</li>
-    <li><b>We call your restaurant's listed phone</b> (or text it, if it's a mobile) with a 6-digit code. Enter it and the page is yours. If you added the restaurant yourself, or we have no phone on file, you send a short request instead and we confirm it by hand, usually within a day.</li>
+    <li>${t('<b>Find your restaurant</b> above. Not listed? <a href="/add">Add your menu</a> first; it takes a minute.')}</li>
+    <li>${t('<b>Verify your mobile number</b> with a text code, so we know who you are.')}</li>
+    <li>${t("<b>We call your restaurant's listed phone</b> (or text it, if it's a mobile) with a 6-digit code. Enter it and the page is yours. If you added the restaurant yourself, or we have no phone on file, you send a short request instead and we confirm it by hand, usually within a day.")}</li>
   </ol>
-  <p class="muted">Phone number on the listing wrong, or can't take a call at the restaurant? Use the claim request on the restaurant's claim page, or email <b>${esc(ADMIN_EMAIL)}</b>.</p>
+  <p class="muted">${t("Phone number on the listing wrong, or can't take a call at the restaurant? Use the claim request on the restaurant's claim page, or email <b>{!mail}</b>.", { mail: esc(ADMIN_EMAIL) })}</p>
 </section>`
   });
 }
@@ -389,41 +393,41 @@ function ownersPage({ q, rows }) {
 // ---------- Claim ----------
 // mode: instant (code to the listing's phone) | request (an admin approves) | pending | claimed
 function claimPage({ r, mode, maskedPhone, admin }) {
-  const intro = `<p class="muted">Owners can edit the menu, pick a look, turn on text orders, reply to reviews and lock the menu so only they can change it. Free.</p>`;
+  const intro = `<p class="muted">${t('Owners can edit the menu, pick a look, turn on text orders, reply to reviews and lock the menu so only they can change it. Free.')}</p>`;
   const requestForm = (lead) => `<form class="stack-form" id="claimRequest" data-id="${r.id}">
-    <h2>Send a claim request</h2>
+    <h2>${t('Send a claim request')}</h2>
     <p>${lead}</p>
-    <label><span>Your role and how we can confirm it</span><textarea id="crNote" name="note" rows="4" maxlength="600" required placeholder="I'm the owner. Call the restaurant weekdays after 2pm and ask for Maria, or see our Facebook page."></textarea></label>
-    <button class="btn big">Send request</button>
+    <label><span>${t('Your role and how we can confirm it')}</span><textarea id="crNote" name="note" rows="4" maxlength="600" required placeholder="${t("I'm the owner. Call the restaurant weekdays after 2pm and ask for Maria, or see our Facebook page.")}"></textarea></label>
+    <button class="btn big">${t('Send request')}</button>
     <p id="crStatus" class="status" role="status"></p>
-    <p class="fine">We check each request by hand, usually within a day, and may call the restaurant. Questions: ${esc(admin)}.</p>
+    <p class="fine">${t('We check each request by hand, usually within a day, and may call the restaurant. Questions: {a}.', { a: admin })}</p>
   </form>`;
   const bodies = {
-    claimed: `<div class="panel warn"><p>This restaurant has already been claimed by its owner.</p><p>If that's wrong, email <b>${esc(admin)}</b> and we'll look into it.</p></div>`,
-    pending: `<div class="panel"><h2>Request received</h2><p>Your claim request for <b>${esc(r.name)}</b> is waiting for a quick manual check, usually within a day. This page will take you to your owner tools once it's approved.</p><p class="fine">Questions: ${esc(admin)}.</p></div>`,
-    request: requestForm(`We can't verify <b>${esc(r.name)}</b> automatically, because we have no independently sourced phone number for it. Tell us who you are and we'll confirm it ourselves.`),
+    claimed: `<div class="panel warn"><p>${t('This restaurant has already been claimed by its owner.')}</p><p>${t("If that's wrong, email <b>{a}</b> and we'll look into it.", { a: admin })}</p></div>`,
+    pending: `<div class="panel"><h2>${t('Request received')}</h2><p>${t("Your claim request for <b>{name}</b> is waiting for a quick manual check, usually within a day. This page will take you to your owner tools once it's approved.", { name: r.name })}</p><p class="fine">${t('Questions: {a}.', { a: admin })}</p></div>`,
+    request: requestForm(t("We can't verify <b>{name}</b> automatically, because we have no independently sourced phone number for it. Tell us who you are and we'll confirm it ourselves.", { name: r.name })),
     instant: `<form class="stack-form" id="claimForm" data-id="${r.id}">
-    <h2>Prove it's yours</h2>
-    <p>We'll send a 6-digit code to the restaurant's public phone number <b>${esc(maskedPhone)}</b>, the one listed for ${esc(r.name)}. Have someone at the restaurant read it to you.</p>
+    <h2>${t("Prove it's yours")}</h2>
+    <p>${t("We'll send a 6-digit code to the restaurant's public phone number <b>{phone}</b>, the one listed for {name}. Have someone at the restaurant read it to you.", { phone: maskedPhone, name: r.name })}</p>
     <div id="cStep1" class="claim-choice">
-      <button class="btn big" type="button" data-ch="call">📞 Call the restaurant with a code</button>
-      <button class="ghost" type="button" data-ch="sms">Text the code instead (mobile numbers only)</button>
+      <button class="btn big" type="button" data-ch="call">📞 ${t('Call the restaurant with a code')}</button>
+      <button class="ghost" type="button" data-ch="sms">${t('Text the code instead (mobile numbers only)')}</button>
     </div>
     <div id="cStep2" hidden>
-      <label><span>Code</span><input id="cCode" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456"></label>
-      <button class="btn big" type="button" id="cCheck">Verify and claim</button>
-      <p><button type="button" class="link" id="cAgain">Send another code</button></p>
+      <label><span>${t('Code')}</span><input id="cCode" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456"></label>
+      <button class="btn big" type="button" id="cCheck">${t('Verify and claim')}</button>
+      <p><button type="button" class="link" id="cAgain">${t('Send another code')}</button></p>
     </div>
     <p id="cStatus" class="status" role="status"></p>
   </form>
-  <details class="alt-claim"><summary>That number is wrong, or nobody can answer it</summary>
-  ${requestForm('Tell us who you are and how to confirm it, and we will check by hand.')}</details>`
+  <details class="alt-claim"><summary>${t('That number is wrong, or nobody can answer it')}</summary>
+  ${requestForm(t('Tell us who you are and how to confirm it, and we will check by hand.'))}</details>`
   };
   return page({
-    title: `Claim ${r.name} — ZipMenu`,
+    title: `${tt('Claim {name}', { name: r.name })} — ZipMenu`,
     noindex: true,
     body: `<section class="wrap narrow">
-  <h1>Claim ${esc(r.name)}</h1>
+  <h1>${t('Claim {name}', { name: r.name })}</h1>
   ${intro}
   ${bodies[mode] || bodies.request}
 </section>`,
@@ -433,47 +437,47 @@ function claimPage({ r, mode, maskedPhone, admin }) {
 
 // ---------- Owner dashboard ----------
 function ownerPage({ r, stats }) {
-  const h = r.hours || {}, t = r.tagline || {};
+  const h = r.hours || {}, tg = r.tagline || {};
   const f = (label, name, v, attrs = '') => `<label><span>${label}</span><input name="${name}" value="${esc(v || '')}" ${attrs}></label>`;
   return page({
-    title: `Owner tools — ${r.name}`,
+    title: `${t('Owner tools')} — ${r.name}`,
     noindex: true,
     body: `<section class="wrap narrow owner" data-id="${r.id}">
   <p class="muted"><a href="${restaurantUrl(r)}">← ${esc(r.name)}</a></p>
-  <h1>Owner tools</h1>
+  <h1>${t('Owner tools')}</h1>
   <div class="stats">
-    <div><b>${stats.avg || '–'}</b><span>★ rating</span></div><div><b>${stats.n}</b><span>reviews</span></div>
-    <div><b>${stats.unanswered}</b><span>to reply</span></div>
+    <div><b>${stats.avg || '–'}</b><span>★ ${t('rating')}</span></div><div><b>${stats.n}</b><span>${t('reviews')}</span></div>
+    <div><b>${stats.unanswered}</b><span>${t('to reply')}</span></div>
   </div>
 
-  <div class="panel"><h2>Menu</h2>
-    <p class="muted"><b>Quick edit</b> changes prices, names, descriptions and sold-out dishes right on your menu page. Use the full editor for bigger changes, or upload new photos to start fresh.</p>
-    <div class="row-btns"><a class="btn" href="${restaurantUrl(r)}?edit=1">✏️ Quick edit</a><button class="ghost" id="editMenu">Full editor</button><a class="ghost" href="/add?r=${r.id}">Upload new photos</a><a class="ghost" href="${restaurantUrl(r)}/poster" target="_blank">Print QR poster</a></div>
+  <div class="panel"><h2>${t('Menu')}</h2>
+    <p class="muted">${t('<b>Quick edit</b> changes prices, names, descriptions and sold-out dishes right on your menu page. Use the full editor for bigger changes, or upload new photos to start fresh.')}</p>
+    <div class="row-btns"><a class="btn" href="${restaurantUrl(r)}?edit=1">✏️ ${t('Quick edit')}</a><button class="ghost" id="editMenu">${t('Full editor')}</button><a class="ghost" href="/add?r=${r.id}">${t('Upload new photos')}</a><a class="ghost" href="${restaurantUrl(r)}/poster" target="_blank">${t('Print QR poster')}</a></div>
   </div>
 
-  <form class="panel" id="settings"><h2>Look &amp; ordering</h2>
-    <fieldset class="tpl-pick"><legend>Menu template</legend>
-      ${TEMPLATES.map(tp => `<label class="tpl"><input type="radio" name="template" value="${tp.id}"${r.template === tp.id ? ' checked' : ''}><span><b>${tp.name}</b><small>${tp.sub}</small><a href="${restaurantUrl(r)}?t=${tp.id}" target="_blank">Preview</a></span></label>`).join('')}
+  <form class="panel" id="settings"><h2>${t('Look &amp; ordering')}</h2>
+    <fieldset class="tpl-pick"><legend>${t('Menu template')}</legend>
+      ${TEMPLATES.map(tp => `<label class="tpl"><input type="radio" name="template" value="${tp.id}"${r.template === tp.id ? ' checked' : ''}><span><b>${t(tp.name)}</b><small>${t(tp.sub)}</small><a href="${restaurantUrl(r)}?t=${tp.id}" target="_blank">${t('Preview')}</a></span></label>`).join('')}
     </fieldset>
-    <label class="check"><input type="checkbox" name="text_orders"${r.text_orders ? ' checked' : ''}> Let diners text their order to the restaurant</label>
-    <label><span>Mobile number that receives text orders</span><input name="sms_number" type="tel" value="${esc(r.sms_number ? r.sms_number.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3') : '')}" placeholder="(509) 555-0142"></label>
-    <label class="check"><input type="checkbox" name="menu_locked"${r.menu_locked ? ' checked' : ''}> Lock the menu: only I can change it (diners can't upload new versions)</label>
-    <div class="rv-act"><button class="btn">Save</button><span class="status" id="setStatus" role="status"></span></div>
+    <label class="check"><input type="checkbox" name="text_orders"${r.text_orders ? ' checked' : ''}> ${t('Let diners text their order to the restaurant')}</label>
+    <label><span>${t('Mobile number that receives text orders')}</span><input name="sms_number" type="tel" value="${esc(r.sms_number ? r.sms_number.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3') : '')}" placeholder="(509) 555-0142"></label>
+    <label class="check"><input type="checkbox" name="menu_locked"${r.menu_locked ? ' checked' : ''}> ${t("Lock the menu: only I can change it (diners can't upload new versions)")}</label>
+    <div class="rv-act"><button class="btn">${t('Save')}</button><span class="status" id="setStatus" role="status"></span></div>
   </form>
 
-  <form class="panel" id="details"><h2>Restaurant details</h2>
+  <form class="panel" id="details"><h2>${t('Restaurant details')}</h2>
     <div class="fields">
-      ${f('Street address', 'address', r.address)}${f('ZIP', 'zip', r.zip, 'inputmode="numeric" maxlength="10"')}
-      ${f('Phone', 'phone', r.phone, 'type="tel"')}${f('Website', 'website', r.website)}
-      ${f('Cuisine', 'cuisine', r.cuisine)}
+      ${f(t('Street address'), 'address', r.address)}${f('ZIP', 'zip', r.zip, 'inputmode="numeric" maxlength="10"')}
+      ${f(t('Phone'), 'phone', r.phone, 'type="tel"')}${f(t('Website'), 'website', r.website)}
+      ${f(t('Cuisine'), 'cuisine', r.cuisine)}
       ${f('Hours (English)', 'hours_en', h.en)}${f('Horario (Español)', 'hours_es', h.es)}
-      ${f('Tagline (English)', 'tagline_en', t.en)}${f('Lema (Español)', 'tagline_es', t.es)}
+      ${f('Tagline (English)', 'tagline_en', tg.en)}${f('Lema (Español)', 'tagline_es', tg.es)}
     </div>
-    <div class="rv-act"><button class="btn">Save details</button><span class="status" id="detStatus" role="status"></span></div>
+    <div class="rv-act"><button class="btn">${t('Save details')}</button><span class="status" id="detStatus" role="status"></span></div>
   </form>
 
-  <div class="panel"><h2>Reviews</h2><p class="muted">Reply to reviews right on your <a href="${restaurantUrl(r)}#reviews">restaurant page</a>.</p></div>
-  <p class="fine"><button class="link" id="release" type="button">Give up ownership of this listing</button></p>
+  <div class="panel"><h2>${t('Reviews')}</h2><p class="muted">${t('Reply to reviews right on your <a href="{!u}#reviews">restaurant page</a>.', { u: restaurantUrl(r) })}</p></div>
+  <p class="fine"><button class="link" id="release" type="button">${t('Give up ownership of this listing')}</button></p>
 </section>`,
     scripts: ['/static/owner.js']
   });
@@ -481,21 +485,21 @@ function ownerPage({ r, stats }) {
 
 // ---------- Report a problem / removal request ----------
 function reportPage({ r, review, kind }) {
-  const kinds = [['menu', 'The menu is wrong or out of date'], ['listing', 'The restaurant details are wrong, or it has closed'], ['removal', 'I represent this restaurant and want it changed or removed']];
+  const kinds = [['menu', t('The menu is wrong or out of date')], ['listing', t('The restaurant details are wrong, or it has closed')], ['removal', t('I represent this restaurant and want it changed or removed')]];
   return page({
-    title: `Report a problem — ${r.name}`,
+    title: `${t('Report a problem')} — ${r.name}`,
     noindex: true,
     body: `<section class="wrap narrow">
   <p class="muted"><a href="${restaurantUrl(r)}">← ${esc(r.name)}</a></p>
-  <h1>Report a problem</h1>
+  <h1>${t('Report a problem')}</h1>
   <form class="stack-form" id="reportForm" data-rid="${r.id}" ${review ? `data-review="${review.id}"` : ''}>
-    ${review ? `<input type="hidden" name="kind" value="review"><div class="panel"><b>Review by ${esc(review.display_name)}</b><p>${esc(review.body || '(no text)')}</p></div>`
-      : `<fieldset class="tpl-pick"><legend>What is this about?</legend>${kinds.map(([k, t]) => `<label class="check"><input type="radio" name="kind" value="${k}"${kind === k ? ' checked' : ''}> ${t}</label>`).join('')}</fieldset>`}
-    <label><span>What's wrong?</span><textarea name="body" rows="4" maxlength="2000" required></textarea></label>
-    <label><span>Phone or email <small>(needed for removal requests, so we can confirm with the restaurant)</small></span><input name="contact" maxlength="200"></label>
-    <button class="btn big">Send report</button>
+    ${review ? `<input type="hidden" name="kind" value="review"><div class="panel"><b>${t('Review by {n}', { n: review.display_name })}</b><p>${esc(review.body || t('(no text)'))}</p></div>`
+      : `<fieldset class="tpl-pick"><legend>${t('What is this about?')}</legend>${kinds.map(([k, t]) => `<label class="check"><input type="radio" name="kind" value="${k}"${kind === k ? ' checked' : ''}> ${t}</label>`).join('')}</fieldset>`}
+    <label><span>${t("What's wrong?")}</span><textarea name="body" rows="4" maxlength="2000" required></textarea></label>
+    <label><span>${t('Phone or email')} <small>(${t('needed for removal requests, so we can confirm with the restaurant')})</small></span><input name="contact" maxlength="200"></label>
+    <button class="btn big">${t('Send report')}</button>
     <p id="rpStatus" class="status" role="status"></p>
-    <p class="fine">Reports are read by a person. See the <a href="/content-policy">content policy</a> for what we remove.</p>
+    <p class="fine">${t('Reports are read by a person. See the <a href="/content-policy">content policy</a> for what we remove.')}</p>
   </form>
 </section>`,
     scripts: ['/static/report.js']
@@ -505,17 +509,17 @@ function reportPage({ r, review, kind }) {
 // ---------- Your data ----------
 function accountPage({ phone, counts, owned }) {
   return page({
-    title: 'Your data — ZipMenu',
+    title: t('Your data') + ' — ZipMenu',
     noindex: true,
     body: `<section class="wrap narrow">
-  <h1>Your data</h1>
-  <div class="panel"><p>You are verified as <b>${esc(phone.masked)}</b>.</p>
-    <p class="muted">Tied to this number: ${+counts.reviews} review${+counts.reviews === 1 ? '' : 's'}, ${+counts.uploads} menu upload${+counts.uploads === 1 ? '' : 's'}${owned.length ? `, and ownership of ${owned.map(o => esc(o.name)).join(', ')}` : ''}.</p>
-    ${phone.isAdmin ? '<p><a class="btn" href="/admin">Admin screen</a></p>' : ''}
-    <p><button class="chip" id="acSignOut" type="button">Sign out on this device</button></p></div>
-  <div class="panel warn"><h2>Delete my data</h2>
-    <p>This removes your phone number, your reviews and any claim requests, and gives up ownership of restaurants you manage. Menus you uploaded stay online, since they describe the restaurant, but are no longer linked to you. This can't be undone.</p>
-    <p><button class="btn" id="acDelete" type="button">Delete my number and reviews</button> <span id="acStatus" class="status" role="status"></span></p></div>
+  <h1>${t('Your data')}</h1>
+  <div class="panel"><p>${t('You are verified as <b>{p}</b>.', { p: phone.masked })}</p>
+    <p class="muted">${t('Tied to this number:')} ${tn(+counts.reviews, 'review', 'reviews')}, ${tn(+counts.uploads, 'menu upload', 'menu uploads')}${owned.length ? `, ${t('and ownership of')} ${owned.map(o => esc(o.name)).join(', ')}` : ''}.</p>
+    ${phone.isAdmin ? `<p><a class="btn" href="/admin">${t('Admin screen')}</a></p>` : ''}
+    <p><button class="chip" id="acSignOut" type="button">${t('Sign out on this device')}</button></p></div>
+  <div class="panel warn"><h2>${t('Delete my data')}</h2>
+    <p>${t("This removes your phone number, your reviews and any claim requests, and gives up ownership of restaurants you manage. Menus you uploaded stay online, since they describe the restaurant, but are no longer linked to you. This can't be undone.")}</p>
+    <p><button class="btn" id="acDelete" type="button">${t('Delete my number and reviews')}</button> <span id="acStatus" class="status" role="status"></span></p></div>
 </section>`,
     scripts: ['/static/account.js']
   });
@@ -604,12 +608,12 @@ function legalPage(which) {
   };
   const [title, html] = pages[which];
   return page({ title: `${title} — ZipMenu`, canonical: which === 'content' ? '/content-policy' : '/' + which,
-    body: `<section class="wrap narrow legal"><h1>${title}</h1>${html}</section>` });
+    body: `<section class="wrap narrow legal">${curLang() === 'es' ? `<p class="panel warn">${t('The legal pages are only available in English for now.')}</p>` : ''}<h1>${title}</h1>${html}</section>` });
 }
 const LEGAL_DATE = 'December 20, 2026';
 
 function message({ title, text, status = 200 }) {
-  return { status, html: page({ title: `${title} — ZipMenu`, body: `<section class="wrap narrow"><h1>${esc(title)}</h1><p>${text}</p><p><a class="btn" href="/">Back to ZipMenu</a></p></section>` }) };
+  return { status, html: page({ title: `${tt(title)} — ZipMenu`, body: `<section class="wrap narrow"><h1>${t(title)}</h1><p>${t(text)}</p><p><a class="btn" href="/">${t('Back to ZipMenu')}</a></p></section>` }) };
 }
 
 module.exports = { page, directory, addPage, reviewPage, menuPage, posterPage, ownersPage, claimPage, ownerPage, adminPage, reportPage, accountPage, legalPage, message, esc, TEMPLATES };

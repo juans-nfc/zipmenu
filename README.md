@@ -1,4 +1,4 @@
-# ZipMenu (zipmenu.com) — v0.2
+# ZipMenu (zipmenu.com) — v0.3
 
 Free AI menus and a directory for small, local restaurants. Anyone snaps a photo of a menu, Claude reads it into structured JSON (English + Spanish), the uploader checks it, and it goes live at `zipmenu.com/<state>/<city>/<restaurant>` in one of four templates.
 
@@ -39,6 +39,16 @@ Local test without an API key: set `MOCK_EXTRACT=1` and every upload returns a s
 
 The schema in `src/schema.sql` is applied automatically on every start (idempotent).
 
+## What changed in v0.3
+
+- **Spanish everywhere a person reads or fills in a form**: header, footer, home, add, review editor, owners page, claim, owner tools, report, your-data, error messages, the map. Legal pages stay English (a note says so). `?lang=es` or `?lang=en` picks the language and a cookie remembers it for a year; the first visit follows the browser's language. A language link sits in the header.
+  - Text lives in `src/es.js`, keyed by the English text. A string with no entry falls back to English. Start with `I18N_REPORT=1` to log every string that has no Spanish.
+  - Scripts in `public/` carry their own small English/Spanish pairs.
+- **Search before upload**: typing a restaurant name on `/add` shows matching restaurants with "See menu", "Update this menu" and "Claim" so people update a page instead of making a duplicate (`GET /api/lookup`).
+- **Smaller uploads**: photos over about 1.2 MB are shrunk in the browser (longest side 2400 px, JPEG) before they are sent.
+- **Menu editor**: item tags (spicy, vegetarian, vegan, gluten-free, new, popular), options (such as choice of meat), a note under each section, move items and sections up and down, and **autosave**. Drafts are saved two to three seconds after you stop typing (`POST /api/review/:key/save`), the page warns before you leave with unsaved changes, and a draft is kept `DRAFT_DAYS` after its last save. Owner quick edit gained tags, options and section notes too.
+- No new settings, and the new column (`menus.saved_at`) is added on start.
+
 ## Upgrading from v0.1
 
 Do these **before** `./deploy.sh`, or the site will not start:
@@ -76,7 +86,7 @@ Copy `./backups` to another machine or a cloud bucket; a backup on the same disk
 
 ## Checks
 
-`test/verify.js` walks the verify, upload, publish, claim, lock, search, limits, report and delete flows. Run it only against a throwaway copy with an empty database (it creates and overwrites listings):
+`test/verify.js` walks the verify, upload, publish, claim, lock, search, limits, report, delete, Spanish, lookup, editor and autosave flows (69 checks; start the app with `I18N_REPORT=1` so the Spanish check can see missing translations). Run it only against a throwaway copy with an empty database (it creates and overwrites listings):
 
 ```bash
 MOCK_EXTRACT=1 SMS_PROVIDER=log GEOCODE=0 ADMIN_PHONES="(509) 555-0100" SESSION_SECRET=x DATABASE_URL=postgres://… node src/server.js > app.log 2>&1 &
@@ -173,4 +183,4 @@ docker compose exec app node src/import.js seed/wenatchee-batch2.csv            
 
 ## Next
 
-Polish and features from the launch-readiness review: Spanish for the owner flows, search-before-upload, editor gaps (tags, options, reorder, autosave), structured hours, pagination, view counts, embeddable menu, specials, print-ready menus, bulk seeding with a chain filter.
+Polish and features from the launch-readiness review that are still open: structured hours and "Open now", jump-to-section bar and print layout, stale-menu notice, share-preview image, directory pagination and fuzzy search, owner rename/move, multiple managers, version history, view counts, embeddable menu, specials, print-ready menus, bulk seeding with a chain filter.
