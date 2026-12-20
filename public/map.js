@@ -96,13 +96,17 @@
     $('count').textContent = `${rows.length}${rows.length === 300 ? '+' : ''} restaurant${rows.length === 1 ? '' : 's'} in this area`;
   }
 
-  async function searchArea() {
+  async function searchArea(widen = 0) {
+    userTouched = true;                // a real search replaces the initial pins; don't let the startup re-centering undo it
+    map.invalidateSize();
     const b = map.getBounds();
     const p = new URLSearchParams({ bbox: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map(n => n.toFixed(5)).join(','), q: boot.filters.q || '', cuisine: boot.filters.cuisine || '' });
     areaBtn.disabled = true; areaBtn.textContent = 'Searching…';
     try {
       const res = await fetch('/api/map?' + p);
       const out = await res.json();
+      // Nothing close by: zoom out a little and look again (up to twice)
+      if (!out.rows.length && widen < 2) { quiet = true; map.setZoom(map.getZoom() - 2); setTimeout(() => { quiet = false; }, 400); return searchArea(widen + 1); }
       draw(out.rows, false); cards(out.rows);
       areaBtn.hidden = true;
     } catch { areaBtn.textContent = 'Try again'; }
@@ -119,9 +123,14 @@
       btn.textContent = 'Near me';
       if (matchMedia('(max-width: 899px)').matches) setView('map');
       initMap();
-      quiet = true; map.setView([pos.coords.latitude, pos.coords.longitude], 13); setTimeout(() => { quiet = false; }, 600);
-      L.circleMarker([pos.coords.latitude, pos.coords.longitude], { radius: 7, color: '#fff', weight: 3, fillColor: '#2f6fed', fillOpacity: 1 }).addTo(map);
-      setTimeout(searchArea, 300);
+      userTouched = true;
+      requestAnimationFrame(() => {
+        map.invalidateSize();
+        quiet = true;
+        map.once('moveend', () => { setTimeout(() => { quiet = false; }, 300); searchArea(); });
+        map.setView([pos.coords.latitude, pos.coords.longitude], 13, { animate: false });
+        L.circleMarker([pos.coords.latitude, pos.coords.longitude], { radius: 7, color: '#fff', weight: 3, fillColor: '#2f6fed', fillOpacity: 1 }).addTo(map);
+      });
     }, () => { btn.textContent = 'Location blocked'; setTimeout(() => btn.textContent = 'Near me', 2500); }, { timeout: 10000, maximumAge: 60000 });
   });
 
