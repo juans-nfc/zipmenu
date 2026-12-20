@@ -96,21 +96,29 @@ const toPoint = r => ({ id: r.id, name: r.name, cuisine: r.cuisine || '', city: 
 
 async function renderDirectory(req, res, fixed = {}) {
   const f = readFilters(req.query, fixed);
-  const rows = await search(f, null, 200);
+  // Nothing is listed until someone searches (text, state, city or cuisine; a city page counts as a city search)
+  const searched = !!(f.q || f.state || f.city || f.cuisine);
+  const rows = searched ? await search(f, null, 200) : [];
+  const popular = searched ? [] : (await q(`SELECT lower(cuisine) c FROM restaurants WHERE cuisine <> '' AND NOT is_hidden GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 8`)).rows.map(r => r.c);
   const cities = (await q(
     `SELECT DISTINCT city, city_slug, state FROM restaurants WHERE NOT is_hidden
      AND ($1 = '' OR state = $1) ORDER BY city LIMIT 300`, [f.state])).rows;
   const cuisines = (await q(
     `SELECT DISTINCT lower(cuisine) c FROM restaurants WHERE cuisine <> '' AND NOT is_hidden ORDER BY 1 LIMIT 100`)).rows.map(r => r.c);
   const heading = fixed.cityName ? `${fixed.cityName}, ${fixed.state.toUpperCase()}` : '';
-  res.type('html').send(R.directory({ rows: rows.map(toPoint), filters: f, cities, cuisines, heading }));
+  res.type('html').send(R.directory({ rows: rows.map(toPoint), filters: f, cities, cuisines, heading, popular, searched }));
 }
 
 // Map API: restaurants inside the visible map area, with the same filters as the list
-app.get('/api/map', wrap(async (req, res) => {
+const mapLimit = rateLimit({ windowMs: 60 * 1000, limit: 90, standardHeaders: 'draft-7', legacyHeaders: false, message: { error: 'Too many tries. Try again in an hour.' } });
+const MAX_SPAN = +process.env.MAP_MAX_SPAN || 4;   // degrees; a bigger window needs a search word, state, city or cuisine too
+app.get('/api/map', mapLimit, wrap(async (req, res) => {
   const bbox = String(req.query.bbox || '').split(',').map(Number);
   if (bbox.length !== 4 || bbox.some(n => !isFinite(n))) return res.status(400).json({ error: 'bbox=west,south,east,north' });
-  const rows = await search(readFilters(req.query), bbox, 300);
+  const f = readFilters(req.query);
+  if ((bbox[2] - bbox[0] > MAX_SPAN || bbox[3] - bbox[1] > MAX_SPAN) && !(f.q || f.state || f.city || f.cuisine))
+    return res.json({ rows: [], tooWide: true });
+  const rows = await search(f, bbox, 300);
   res.set('Cache-Control', 'public, max-age=60').json({ rows: rows.map(toPoint) });
 }));
 

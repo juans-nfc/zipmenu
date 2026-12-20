@@ -11,6 +11,22 @@ const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@zipmenu.com';
 const jsonForScript = o => JSON.stringify(o).replace(/</g, '\\u003c');
 
 const PIN = `<svg class="pin" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 45s15-14.5 15-26a15 15 0 0 0-30 0c0 11.5 15 26 15 26z" fill="#e8461e"/><path d="M17.5 12.5h13l-13 13h13" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+// Bottom navigation for phones (shown by CSS under 720px wide)
+const ICON = {
+  find: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
+  map: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>',
+  add: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  owners: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10l1.5-5h13L20 10M4 10v9h16v-9M4 10c0 1.7 1.3 2.5 2.7 2.5S9.3 11.7 9.3 10c0 1.7 1.3 2.5 2.7 2.5s2.7-.8 2.7-2.5c0 1.7 1.3 2.5 2.7 2.5S20 11.7 20 10"/></svg>',
+  account: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.7"/><path d="M4.5 20c.8-3.6 3.7-5.5 7.5-5.5s6.7 1.9 7.5 5.5"/></svg>'
+};
+function tabBar() {
+  const cur = hereUrl(), path = cur.split('?')[0], mapView = /[?&]view=map\b/.test(cur);
+  const active = path === '/' ? (mapView ? 'map' : 'find') : /^\/[a-z]{2}\/[a-z0-9-]+$/.test(path) ? 'find'
+    : /^\/(add|review)(\/|$)/.test(path) ? 'add' : /^\/(owners|owner|claim)(\/|$)/.test(path) ? 'owners' : path === '/account' ? 'account' : '';
+  const tab = (id, href, label, cls = '') => `<a class="tab${cls}" href="${href}"${active === id ? ' aria-current="page"' : ''} data-tab="${id}">${ICON[id]}<span>${label}</span></a>`;
+  return `<nav class="tabbar" aria-label="${t('Main menu')}">${tab('find', '/', t('Find'))}${tab('map', '/?view=map', t('Map'))}${tab('add', '/add', t('Add'), ' tab-add')}${tab('owners', '/owners', t('Owners'))}${tab('account', '/account', t('Account'))}</nav>`;
+}
+
 const LOGO = `<a class="logo" href="/" aria-label="ZipMenu home">${PIN}<span><b>zip</b>menu</span></a>`;
 
 function page({ title, desc = '', body, lang = curLang(), head = '', canonical = '', scripts = [], bodyClass = '', noindex = false }) {
@@ -43,6 +59,7 @@ ${body}
   <nav><a href="/">${t('Directory')}</a><a href="/add">${t('Add a menu')}</a><a href="/owners">${t('For restaurant owners')}</a>
     <a href="/terms">${t('Terms')}</a><a href="/privacy">${t('Privacy')}</a><a href="/content-policy">${t('Content policy')}</a><a href="/account">${t('Your data')}</a></nav>
 </div></footer>
+${tabBar()}
 ${scripts.map(s => `<script src="${s}${s.includes('?') ? '' : '?v=' + V}" defer></script>`).join('')}
 </body>
 </html>`;
@@ -61,7 +78,7 @@ function card(r) {
 }
 const hue = s => [...String(s).toLowerCase()].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
 
-function directory({ rows, filters, cities, cuisines, heading }) {
+function directory({ rows, filters, cities, cuisines, heading, popular = [], searched = true }) {
   const f = filters;
   const stateOpts = Object.entries(STATES).map(([k, v]) => `<option value="${k}"${f.state === k ? ' selected' : ''}>${esc(v)}</option>`).join('');
   const cityOpts = cities.map(c => `<option value="${esc(c.state + '/' + c.city_slug)}"${f.city === c.city_slug && (!f.state || f.state === c.state) ? ' selected' : ''}>${esc(c.city)}, ${esc(c.state.toUpperCase())}</option>`).join('');
@@ -89,18 +106,21 @@ function directory({ rows, filters, cities, cuisines, heading }) {
 </div></section>
 <section class="results" id="results">
   <div class="bar">
-    <p id="count" class="count">${rows.length ? `${rows.length}${rows.length === 200 ? '+' : ''} ${t(rows.length === 1 ? 'restaurant' : 'restaurants')}${filtered ? ' ' + t(rows.length === 1 ? 'matches' : 'match') : ''}` : ''}</p>
+    <p id="count" class="count">${!searched ? '' : rows.length ? `${rows.length}${rows.length === 200 ? '+' : ''} ${t(rows.length === 1 ? 'restaurant' : 'restaurants')}${filtered ? ' ' + t(rows.length === 1 ? 'matches' : 'match') : ''}` : ''}</p>
     <div class="bar-act">
       <button type="button" class="chip" id="near">${t('Near me')}</button>
       <div class="seg" role="group" aria-label="${t('View')}"><button type="button" id="v-list" aria-pressed="true">${t('List')}</button><button type="button" id="v-map" aria-pressed="false">${t('Map')}</button></div>
     </div>
   </div>
   <div class="split" id="split" data-view="list">
-    <div class="list" id="list">${rows.length ? rows.map(card).join('') :
-      `<div class="empty"><p>${t('No menus here yet.')}</p><a class="btn" href="/add">${t('Be the first — add a menu')}</a></div>`}</div>
+    <div class="list" id="list">${!searched ? `<div class="start"><h2>${t('Search to find menus')}</h2>
+      <p>${t('Type a dish or restaurant name, pick a state, city or cuisine, or tap Near me. Menus appear once you search.')}</p>
+      ${popular.length ? `<p class="start-h">${t('Popular searches')}</p><div class="chips">${popular.map(c => `<a class="chip" href="/?cuisine=${encodeURIComponent(c)}#results">${esc(c[0].toUpperCase() + c.slice(1))}</a>`).join('')}</div>` : ''}</div>`
+      : rows.length ? rows.map(card).join('') :
+      `<div class="empty"><p>${t('No menus match that search.')}</p><p class="muted">${t('Try fewer words or another city, or add the menu yourself.')}</p><a class="btn" href="/add">${t('Be the first — add a menu')}</a></div>`}</div>
     <div class="mapwrap"><div id="map" role="region" aria-label="${t('Map of restaurants')}"></div>
-      <button type="button" id="area" class="area" hidden>${t('Search this area')}</button>
-      ${points.length ? '' : `<p class="mapnote" id="mapnote">${t('Restaurants appear on the map once their address is located.')}</p>`}</div>
+      <button type="button" id="area" class="area"${searched ? ' hidden' : ''}>${t('Search this area')}</button>
+      <p class="mapnote" id="mapnote"${points.length ? ' hidden' : ''}>${searched ? t('Restaurants appear on the map once their address is located.') : t('Pan and zoom to your town, then press Search this area, or tap Near me.')}</p></div>
   </div>
 </section>
 <script id="points" type="application/json">${jsonForScript({ rows: points, filters: f, cartoKey: process.env.CARTO_KEY || '' })}</script>`,

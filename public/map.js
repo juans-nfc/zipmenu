@@ -17,6 +17,10 @@
     split.dataset.view = v;
     $('v-list').setAttribute('aria-pressed', v === 'list');
     $('v-map').setAttribute('aria-pressed', v === 'map');
+    // keep the bottom tabs in step with the list/map switch
+    document.querySelector('.tabbar [data-tab=find]')?.toggleAttribute('aria-current', v === 'list');
+    document.querySelector('.tabbar [data-tab=map]')?.toggleAttribute('aria-current', v === 'map');
+    for (const a of document.querySelectorAll('.tabbar [aria-current]')) a.setAttribute('aria-current', 'page');
     if (v === 'map') { initMap(); setTimeout(() => map && map.invalidateSize(), 50); }
   }
   $('v-list').addEventListener('click', () => setView('list'));
@@ -107,10 +111,17 @@
     try {
       const res = await fetch('/api/map?' + p);
       const out = await res.json();
+      if (out.tooWide) {            // a window this big would list everything: ask for a closer look instead
+        const note = $('mapnote');
+        if (note) { note.textContent = t('Zoom in closer (to a town or neighborhood), then search this area.', 'Acérquese más (a un pueblo o colonia) y busque en esta zona.'); note.hidden = false; }
+        return;
+      }
       // Nothing close by: zoom out a little and look again (up to twice)
       // (not animated: an animated zoom changes the map's bounds only after it finishes, so the next search would repeat the same area)
       if (!out.rows.length && widen < 2) { quiet = true; map.setZoom(map.getZoom() - 2, { animate: false }); setTimeout(() => { quiet = false; }, 400); return searchArea(widen + 1); }
       draw(out.rows, false); cards(out.rows);
+      const note = $('mapnote');
+      if (note && !out.rows.length) { note.textContent = t('No menus in this area yet.', 'Todavía no hay menús en esta zona.'); note.hidden = false; }
       areaBtn.hidden = true;
     } catch { areaBtn.textContent = t('Try again', 'Reintentar'); }
     finally { areaBtn.disabled = false; if (areaBtn.textContent === t('Searching…', 'Buscando…')) areaBtn.textContent = t('Search this area', 'Buscar en esta zona'); }
@@ -137,6 +148,9 @@
       });
     }, () => { btn.textContent = t('Location blocked', 'Ubicación bloqueada'); setTimeout(() => btn.textContent = t('Near me', 'Cerca de mí'), 2500); }, { timeout: 10000, maximumAge: 60000 });
   });
+
+  // The bottom "Map" tab opens the home page straight on the map
+  if (new URLSearchParams(location.search).get('view') === 'map') setView('map');
 
   // Desktop shows list and map side by side, so start the map right away
   const wide = matchMedia('(min-width: 900px)');

@@ -202,6 +202,19 @@ module.exports = {
   'Something went wrong': 'Algo salió mal',
   'Please try again.': 'Inténtelo de nuevo.',
 
+  // ---- v0.4: bottom tabs, search first
+  'Main menu': 'Navegación principal',
+  'Find': 'Buscar',
+  'Add': 'Agregar',
+  'Owners': 'Dueños',
+  'Account': 'Cuenta',
+  'Search to find menus': 'Busque para ver menús',
+  'Type a dish or restaurant name, pick a state, city or cuisine, or tap Near me. Menus appear once you search.': 'Escriba un platillo o el nombre de un restaurante, elija un estado, ciudad o tipo de cocina, o toque Cerca de mí. Los menús aparecen cuando busca.',
+  'Popular searches': 'Búsquedas populares',
+  'No menus match that search.': 'Ningún menú coincide con esa búsqueda.',
+  'Try fewer words or another city, or add the menu yourself.': 'Pruebe con menos palabras u otra ciudad, o agregue usted el menú.',
+  'Pan and zoom to your town, then press Search this area, or tap Near me.': 'Mueva y acerque el mapa a su pueblo y presione Buscar en esta zona, o toque Cerca de mí.',
+
   // ---- errors that reach the browser from the API
   'Add at least one JPG, PNG or WebP photo of the menu.': 'Agregue al menos una foto del menú en JPG, PNG o WebP.',
   'Only the person who uploaded this menu can publish it.': 'Solo quien subió este menú puede publicarlo.',

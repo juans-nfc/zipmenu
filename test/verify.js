@@ -262,6 +262,29 @@ function lastCode(phone) {
   const qp = (await anon.req(url)).out;
   ok('quick edit keeps tags, options and notes, and translates them', qe2.status === 200 && qp.includes('Popular') && qp.includes('Add cheese') && qp.includes('Corn tortillas'), JSON.stringify(qe2.out));
   ok('the same quick edit reads right in Spanish', (await anon.req(url + '?lang=es')).out.includes('Picante'));
+  anon.jar.zm_lang = 'en';
+
+
+  // --- nothing listed until someone searches; bottom tabs
+  const count = h => (h.match(/class="card"/g) || []).length;
+  const start = (await anon.req('/')).out;
+  ok('home lists no restaurants until a search', count(start) === 0 && start.includes('Search to find menus'));
+  ok('home offers popular cuisines as search shortcuts', /href="\/\?cuisine=[^"]+#results"/.test(start));
+  ok('a text, cuisine, state or city search lists restaurants', count((await anon.req('/?q=taq')).out) > 0 && count((await anon.req('/?cuisine=mexican')).out) > 0 && count((await anon.req('/?state=wa')).out) > 0);
+  ok('a city page counts as a search', count((await anon.req('/wa/wenatchee')).out) > 0);
+  ok('a search with no match says so', (await anon.req('/?q=zzzzqqq')).out.includes('No menus match that search.'));
+  const wide = await anon.req('/api/map?bbox=-180,-80,180,80');
+  ok('the map API refuses a whole-country window with no search', wide.out.tooWide === true && wide.out.rows.length === 0);
+  ok('…but allows it with a search word, and a town-sized window', (await anon.req('/api/map?bbox=-180,-80,180,80&q=taq')).out.tooWide !== true && (await anon.req('/api/map?bbox=-121,47,-119,48')).out.tooWide !== true);
+  ok('the bottom tab bar has five tabs and marks the current page', (start.match(/class="tab[ "]/g) || []).length === 5 && start.includes('data-tab="find"') && /href="\/add"[^>]*aria-current="page"/.test((await anon.req('/add')).out));
+  ok('the Map tab opens the home page on the map', (await anon.req('/?view=map')).out.includes('href="/?view=map" aria-current="page"'));
+  S.jar.zm_lang = 'es';
+  const startEs = (await S.req('/')).out;
+  ok('tabs and the start prompt are in Spanish', startEs.includes('Buscar</span>') && startEs.includes('Cuenta</span>') && startEs.includes('Busque para ver menús'));
+  S.jar.zm_lang = 'en';
+
+  const gaps2 = fs.readFileSync(LOG, 'utf8').split('\n').filter(l => l.includes('[i18n] no Spanish for'));
+  ok('still no page string without Spanish', gaps2.length === 0, gaps2.slice(0, 5).join(' | '));
 
   // --- housekeeping: age rows, then the cleanup the server runs every 6 hours (also at start)
   await db.query(`UPDATE menus SET created_at = now() - interval '9 days' WHERE status = 'draft'`);   // the autosaved one above keeps its recent saved_at and must survive
