@@ -105,10 +105,11 @@ restaurant's **own website** (menu page text, linked menu PDFs, menu images), re
 docker compose exec app node src/import.js seed/wenatchee-98801-98802.csv             # drafts → prints a review link for each
 docker compose exec app node src/import.js seed/wenatchee-98801-98802.csv --publish   # publish without review
 docker compose exec app node src/import.js seed/wenatchee-98801-98802.csv --only "shakti"
+docker compose exec app node src/import.js seed/wenatchee-batch2.csv                  # 26 more Wenatchee-area places
 ```
 
 - Only the restaurant's own site is used; links to Facebook, Toast, DoorDash, Yelp, OpenTable etc. are skipped. `robots.txt` is respected.
-- Imported menus show “Menu from the restaurant's website” with a link to the source. Claimed restaurants are never overwritten.
+- Imported menus show “Menu from the restaurant's website” with a link to the source. Claimed restaurants are never overwritten, and restaurants that already have a menu are skipped unless you add `--refresh`.
 - Sites that build the menu with JavaScript (some Wix/Squarespace/Toast pages) show no text to read; the row fails with a clear message. Give that row a `menu_url` pointing at a PDF, or add the menu by photo.
 
 ## Map

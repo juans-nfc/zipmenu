@@ -4,6 +4,7 @@
 //   docker compose exec app node src/import.js seed/wenatchee-98801-98802.csv            # make drafts to review
 //   docker compose exec app node src/import.js seed/wenatchee-98801-98802.csv --publish  # publish directly
 //   ... --only "Shakti"                                                                    # just matching rows
+//   ... --refresh                                                                         # also re-read restaurants that already have a menu
 //   ... --debug                                                                           # save page text to /tmp/zipmenu-import/
 //
 // CSV columns: name,city,state,zip,address,phone,website,menu_url,cuisine
@@ -49,6 +50,7 @@ async function main() {
   const file = args.find(a => !a.startsWith('--') && args[args.indexOf(a) - 1] !== '--only');
   const publish = args.includes('--publish');
   const debug = args.includes('--debug');
+  const refresh = args.includes('--refresh');
   const only = args.includes('--only') ? args[args.indexOf('--only') + 1].toLowerCase() : '';
   if (!file) { console.log('Usage: node src/import.js <file.csv> [--publish] [--only "name"] [--debug]'); process.exit(1); }
 
@@ -70,6 +72,7 @@ async function main() {
       }
       const existing = (await q('SELECT * FROM restaurants WHERE state=$1 AND city_slug=$2 AND slug=$3', [state, slugify(row.city), slugify(row.name)])).rows[0];
       if (existing?.claimed) { console.log('  skipped: claimed by its owner'); results.push([row.name, 'skipped (claimed)']); continue; }
+      if (existing?.current_menu_id && !refresh) { console.log('  skipped: already has a menu (use --refresh to read it again)'); results.push([row.name, 'skipped (already has a menu)']); continue; }
 
       const content = await collectMenu(row.website, row.menu_url || '');
       const found = content.texts.length + content.pdfs.length + content.images.length;
