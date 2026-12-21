@@ -155,11 +155,11 @@ button.item{cursor:pointer}
 .ob-act{display:flex;gap:8px;flex-wrap:wrap}
 .owner-bar .chip{text-decoration:none;display:inline-flex;align-items:center}
 .qe-on .share,.qe-on .reviews,.qe-on .after{display:none}
-.qe-sec{margin-top:18px;padding:14px;border-radius:14px;background:#fff;color:#17110e;border:2px dashed #e8461e;font-family:"Source Sans 3",sans-serif}
+.qe-sec{margin-top:18px;padding:14px;border-radius:14px;background:#fff;color:#17110e;border:2px dashed var(--zip);font-family:"Source Sans 3",sans-serif}
 .qe-l{display:grid;gap:3px;font-size:12px;font-weight:700;color:#625c55;text-transform:none}
 .qe-in{min-height:42px;padding:6px 10px;border:1.5px solid #d9d4cd;border-radius:9px;background:#faf8f5;color:#17110e;font:16px "Source Sans 3",sans-serif;width:100%}
 textarea.qe-in{resize:vertical;min-height:42px}
-.qe-in:focus{border-color:#e8461e;outline:none}
+.qe-in:focus{border-color:var(--zip);outline:none}
 .qe-secname{font:800 18px Manrope,sans-serif}
 .qe-item{margin-top:10px;padding:10px;border-radius:10px;background:#f4f1ed;display:grid;gap:6px}
 .qe-item.is-so{background:#fdecea}

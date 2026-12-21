@@ -10,7 +10,7 @@ const TURNSTILE_SITE_KEY = process.env.TURNSTILE_SITE_KEY || '';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@zipmenu.com';
 const jsonForScript = o => JSON.stringify(o).replace(/</g, '\\u003c');
 
-const PIN = `<svg class="pin" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 45s15-14.5 15-26a15 15 0 0 0-30 0c0 11.5 15 26 15 26z" fill="#e8461e"/><path d="M17.5 12.5h13l-13 13h13" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const PIN = `<svg class="pin" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 45s15-14.5 15-26a15 15 0 0 0-30 0c0 11.5 15 26 15 26z" fill="#0a7d61"/><g fill="#fff"><rect x="17.5" y="8" width="6" height="2.6" rx="1.1"/><rect x="24.5" y="11.4" width="6" height="2.6" rx="1.1"/><rect x="17.5" y="14.8" width="6" height="2.6" rx="1.1"/><rect x="24.5" y="18.2" width="6" height="2.6" rx="1.1"/></g><rect x="20.5" y="22.2" width="7" height="9" rx="2.4" fill="#fff"/><circle cx="24" cy="27.8" r="1.7" fill="#0a7d61"/></svg>`;
 // Bottom navigation for phones (shown by CSS under 720px wide)
 const ICON = {
   find: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
@@ -402,11 +402,11 @@ function posterPage({ r, svg, url }) {
 .sheet{width:7.5in;min-height:10in;margin:20px auto;background:#fff;padding:.6in .5in;display:flex;flex-direction:column;align-items:center;text-align:center;box-shadow:0 4px 20px rgba(0,0,0,.15)}
 h1{font:800 44px/1.05 Manrope,sans-serif;letter-spacing:-1px;margin:0 0 6px}
 .sub{font-size:20px;margin:0 0 24px;color:#555}
-.code{width:4.6in;height:4.6in;padding:.15in;border:6px solid #e8461e;border-radius:28px}.code svg{width:100%;height:100%;display:block}
-.cta{font:800 34px Manrope,sans-serif;margin:24px 0 2px}.cta-es{font:700 24px Manrope,sans-serif;color:#e8461e;margin:0 0 18px}
+.code{width:4.6in;height:4.6in;padding:.15in;border:6px solid #0a7d61;border-radius:28px}.code svg{width:100%;height:100%;display:block}
+.cta{font:800 34px Manrope,sans-serif;margin:24px 0 2px}.cta-es{font:700 24px Manrope,sans-serif;color:#0a7d61;margin:0 0 18px}
 .url{font-size:15px;color:#555;word-break:break-all}
-.brand{margin-top:auto;display:flex;align-items:center;gap:6px;font:800 22px Manrope,sans-serif;letter-spacing:-.6px}.brand b{color:#e8461e}.brand svg{width:26px;height:26px}
-.bar{text-align:center;margin:16px}.bar button{font:700 16px sans-serif;padding:12px 24px;border:0;border-radius:99px;background:#e8461e;color:#fff;cursor:pointer}
+.brand{margin-top:auto;display:flex;align-items:center;gap:6px;font:800 22px Manrope,sans-serif;letter-spacing:-.6px}.brand b{color:#0a7d61}.brand svg{width:26px;height:26px}
+.bar{text-align:center;margin:16px}.bar button{font:700 16px sans-serif;padding:12px 24px;border:0;border-radius:99px;background:#0a7d61;color:#fff;cursor:pointer}
 @media print{body{background:#fff}.sheet{margin:0;box-shadow:none;width:auto;min-height:auto}.bar{display:none}}
 </style></head><body>
 <div class="bar"><button id="printBtn">Print this poster</button></div>

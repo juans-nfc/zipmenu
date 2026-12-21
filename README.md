@@ -1,4 +1,4 @@
-# ZipMenu (zipmenu.com) — v0.7
+# ZipMenu (zipmenu.com) — v0.8
 
 Free AI menus and a directory for small, local restaurants. Anyone snaps a photo of a menu, Claude reads it into structured JSON (English + Spanish), the uploader checks it, and it goes live at `zipmenu.com/<state>/<city>/<restaurant>` in one of four templates.
 
@@ -38,6 +38,11 @@ Update to the latest version from GitHub:
 Local test without an API key: set `MOCK_EXTRACT=1` and every upload returns a sample menu.
 
 The schema in `src/schema.sql` is applied automatically on every start (idempotent).
+
+## What changed in v0.8 (new look)
+
+- **New logo and color.** The red-orange and the white "Z" in a pin are gone. ZipMenu now uses a green pin with a small zipper inside, in a deep green (`#0a7d61`, bright `#2dd4a3` on dark backgrounds). Updated everywhere: header, footer, map pins, favicon, home-screen icons, QR posters and share pages. Text and buttons meet contrast guidelines in light and dark mode.
+- The brand colors are CSS variables at the top of `public/site.css` (`--zip`, `--zip-dk`, `--zip-t`, `--zip-hi`), so they can be changed in one place. The Modern menu style keeps its own orange; that's a per-restaurant menu style, not ZipMenu branding.
 
 ## What changed in v0.7
 
