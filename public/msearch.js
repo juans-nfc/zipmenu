@@ -1,4 +1,4 @@
-// Search inside a long menu: type a dish ("carne asada"), matches are highlighted and the page scrolls to the first one;
+// Search inside a long menu: type a dish and pause (or press Enter) ("carne asada"), matches are highlighted and the page scrolls to the first one;
 // ↑ ↓ (or Enter) step through the others. Forgiving: ignores accents and capitals, matches the start of words as you type,
 // and tolerates a typo or a Spanish spelling slip ("carne azada" finds Carne Asada).
 (() => {
@@ -62,7 +62,7 @@
   document.getElementById('jclose').addEventListener('click', close);
   document.getElementById('jnext').addEventListener('click', () => go(cur + 1));
   document.getElementById('jprev').addEventListener('click', () => go(cur - 1));
-  let timer; inp.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => run(inp.value), 140); });
+  let timer; inp.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => run(inp.value), 900); });   // wait for a pause in typing; Enter searches right away
   inp.addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); if (inp.dataset.q !== inp.value) { inp.dataset.q = inp.value; run(inp.value); } else go(cur + (e.shiftKey ? -1 : 1)); }
     else if (e.key === 'Escape') close();

@@ -248,7 +248,7 @@ Website fetching refuses private network addresses (including after redirects), 
 
 Recent places and the map (v0.12.1): `public/recent.js` keeps the last 8 restaurants a visitor opened in a cookie (`zm_recent`: page address, name, city; one year, on their device) and lists them at the top of the home page with a Clear button; nothing about it is sent anywhere or used for tracking (the privacy page says so). The home map opens on Washington and Oregon (`MAP_HOME="lat,lng,zoom"` changes it). "Search this area" needs a town-sized view when nothing is typed (`MAP_MAX_SPAN`, 4 degrees); if the map is zoomed out too far it now says so on the map instead of doing nothing.
 
-Search inside a menu (v0.13): menus with 12+ dishes or 4+ sections get a magnifier in the sticky section bar. Typing highlights the matching dishes and scrolls to the first one; ↑ ↓ or Enter step through the rest. It ignores accents and capitals, matches word starts while typing, and forgives a typo or a Spanish spelling slip ("carne azada" finds Carne Asada). It looks at dish names first, then descriptions, then section titles. `?find=word` on any restaurant page opens it pre-filled (`public/msearch.js`).
+Search inside a menu (v0.13): menus with 12+ dishes or 4+ sections get a magnifier in the sticky section bar. Typing (after a short pause, or Enter right away) highlights the matching dishes and scrolls to the first one; ↑ ↓ or Enter step through the rest. It ignores accents and capitals, matches word starts while typing, and forgives a typo or a Spanish spelling slip ("carne azada" finds Carne Asada). It looks at dish names first, then descriptions, then section titles. `?find=word` on any restaurant page opens it pre-filled (`public/msearch.js`).
 
 ## Next
 
