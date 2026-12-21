@@ -39,7 +39,7 @@
     e.preventDefault();
     measure();
     const off = parseFloat(getComputedStyle(root).getPropertyValue('--jumph')) || 120;
-    scrollTo({ top: scrollY + s.getBoundingClientRect().top - off + 6, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    scrollTo({ top: scrollY + s.getBoundingClientRect().top - off - 6, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     history.replaceState(null, '', '#' + s.id);
   });
 })();

@@ -318,12 +318,12 @@ function menuPage({ r, menu, lang, template, qr = '', reviews = { rows: [], coun
     <button type="button" class="qr-btn" id="qrOpen" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM18 18h3v3h-3zM18 14h3v2M14 18h2v3" fill="none" stroke="currentColor" stroke-width="2"/></svg>${L.share}</button></p>
   ${me?.isOwner ? `<div class="owner-bar"><span>✓ ${L.ownerBar}</span><span class="ob-act"><button type="button" class="btn" id="qeToggle">✏️ ${L.quickEdit}</button><a class="chip" href="/owner/${r.id}">${L.manage}</a></span></div>
   <script id="qeData" type="application/json">${jsonForScript({ id: r.id, lang, sections: menu?.data.sections || [] })}</script>` : ''}
-  ${jump}
   <article class="menu t-${esc(template)}" ${orders ? `data-sms="${esc(r.sms_number)}" data-phone="${esc(r.phone || r.sms_number)}" data-lang="${lang}"` : ''}>
     <header class="m-head"><h2>${esc(r.name)}</h2>
       ${tr(r.tagline, lang) ? `<p class="m-tag">${esc(tr(r.tagline, lang))}</p>` : ''}
       <div class="m-info">${r.address ? `<span>${esc(r.address)}</span>` : `<span>${esc(r.city)}, ${esc(r.state.toUpperCase())}</span>`}${r.phone ? `<a href="${tel}">${esc(r.phone)}</a>` : ''}</div>
     </header>
+    ${jump}
     <div class="m-body">${menu ? sections : `<div class="no-menu"><h3>${L.noMenu}</h3><p>${L.noMenuText}</p><a class="btn" href="/add?r=${r.id}">${L.addMenu}</a></div>`}</div>
     <section class="m-contact" aria-label="${L.visit}">
       <h3>${L.visit}</h3>

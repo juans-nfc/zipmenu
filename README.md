@@ -41,7 +41,7 @@ The schema in `src/schema.sql` is applied automatically on every start (idempote
 
 ## What changed in v0.6
 
-- **Jump-to-section bar on long menus.** A menu with four or more sections gets a sticky row of buttons under the site header (Appetizers, Tacos, Drinks…). Tapping one scrolls to that section, and the current section stays highlighted as you scroll. It scrolls sideways on phones, works in English and Spanish, and hides during owner quick edit and when printing.
+- **Jump-to-section bar on long menus.** A menu with four or more sections gets a row of tabs inside the menu card, under its header, that sticks under the site bar while you scroll (Appetizers, Tacos, Drinks…). The tabs use each menu style's own font and colors. Tapping one scrolls to that section, and the current section stays highlighted as you scroll. It scrolls sideways on phones, works in English and Spanish, and hides during owner quick edit and when printing.
 - The website importer reads up to 12 menu images (`MAX_IMPORT_IMAGES`), and `MAX_PHOTOS` is documented for photo uploads.
 
 ## What changed in v0.5 (SEO)
