@@ -246,6 +246,8 @@ Only menus that pass checks are published: at least `--min-items` items (6), at 
 
 Website fetching refuses private network addresses (including after redirects), so a bad address in the data cannot point the server at your own network. `/admin/metrics` shows menus read from websites, how many are waiting, and how many had no usable menu.
 
+Recent places and the map (v0.12.1): `public/recent.js` keeps the last 8 restaurants a visitor opened in a cookie (`zm_recent`: page address, name, city; one year, on their device) and lists them at the top of the home page with a Clear button; nothing about it is sent anywhere or used for tracking (the privacy page says so). The home map opens on Washington and Oregon (`MAP_HOME="lat,lng,zoom"` changes it). "Search this area" needs a town-sized view when nothing is typed (`MAP_MAX_SPAN`, 4 degrees); if the map is zoomed out too far it now says so on the map instead of doing nothing.
+
 ## Next
 
 Polish and features from the launch-readiness review that are still open: structured hours and "Open now", jump-to-section bar and print layout, stale-menu notice, share-preview image, directory pagination and fuzzy search, owner rename/move, multiple managers, version history, view counts, embeddable menu, specials, print-ready menus, bulk seeding with a chain filter.

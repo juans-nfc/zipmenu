@@ -85,7 +85,7 @@
     if (fit) {
       if (pts.length === 1) map.setView([pts[0].lat, pts[0].lng], 14);
       else if (pts.length) map.fitBounds(L.latLngBounds(pts.map(r => [r.lat, r.lng])).pad(0.15), { maxZoom: 14 });
-      else map.setView([39.5, -98.35], 4);
+      else map.setView(Array.isArray(boot.view) && boot.view.length === 3 ? [boot.view[0], boot.view[1]] : [46.9, -120.6], Array.isArray(boot.view) && boot.view[2] || 6);
     }
     const note = $('mapnote'); if (note) note.hidden = pts.length > 0;
   }
@@ -111,6 +111,14 @@
     $('count').textContent = `${rows.length}${rows.length === 300 ? '+' : ''} ` + (ES ? `restaurante${rows.length === 1 ? '' : 's'} en esta zona` : `restaurant${rows.length === 1 ? '' : 's'} in this area`);
   }
 
+  // A message right on the map (the note at the bottom can be below the fold on a tall map)
+  let toastTimer;
+  function toast(msg) {
+    const wrap = document.querySelector('.mapwrap'); let el = wrap.querySelector('.maptoast');
+    if (!el) { el = document.createElement('div'); el.className = 'maptoast'; el.setAttribute('role', 'status'); wrap.appendChild(el); }
+    el.textContent = msg; el.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('on'), 4500);
+  }
+
   async function searchArea(widen = 0) {
     userTouched = true;                // a real search replaces the initial pins; don't let the startup re-centering undo it
     map.invalidateSize();
@@ -121,18 +129,18 @@
       const res = await fetch('/api/map?' + p);
       const out = await res.json();
       if (out.tooWide) {            // a window this big would list everything: ask for a closer look instead
-        const note = $('mapnote');
-        if (note) { note.textContent = t('Zoom in closer (to a town or neighborhood), then search this area.', 'Acérquese más (a un pueblo o colonia) y busque en esta zona.'); note.hidden = false; }
+        toast(t('Zoom in closer, to a town or neighborhood, then press Search this area.', 'Acérquese más, a un pueblo o colonia, y vuelva a presionar Buscar en esta zona.'));
         return;
       }
       // Nothing close by: zoom out a little and look again (up to twice)
       // (not animated: an animated zoom changes the map's bounds only after it finishes, so the next search would repeat the same area)
       if (!out.rows.length && widen < 2) { quiet = true; map.setZoom(map.getZoom() - 2, { animate: false }); setTimeout(() => { quiet = false; }, 400); return searchArea(widen + 1); }
       draw(out.rows, false); cards(out.rows);
+      if (!out.rows.length) toast(t('No restaurants in this area yet. Try moving the map or zooming out.', 'Todavía no hay restaurantes en esta zona. Mueva el mapa o aleje la vista.'));
       const note = $('mapnote');
       if (note && !out.rows.length) { note.textContent = t('No menus in this area yet.', 'Todavía no hay menús en esta zona.'); note.hidden = false; }
       areaBtn.hidden = true;
-    } catch { areaBtn.textContent = t('Try again', 'Reintentar'); }
+    } catch { areaBtn.textContent = t('Try again', 'Reintentar'); toast(t('Could not search just now. Check your connection and try again.', 'No se pudo buscar ahora. Revise su conexión e intente de nuevo.')); }
     finally { areaBtn.disabled = false; if (areaBtn.textContent === t('Searching…', 'Buscando…')) areaBtn.textContent = t('Search this area', 'Buscar en esta zona'); }
   }
   areaBtn.addEventListener('click', () => searchArea(2));   // a hand-picked area is searched as is, without zooming out

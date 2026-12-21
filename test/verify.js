@@ -457,6 +457,15 @@ function lastCode(phone) {
     srv.close();
   }
 
+  // --- recent places cookie + map defaults
+  {
+    const home = (await anon.req('/')).out, pg = (await anon.req(url)).out;
+    ok('home has a (hidden until used) recent-places box, the script, and a default map view', /id="recent" hidden/.test(home) && home.includes('/static/recent.js') && /"view":\[46\.9,-120\.6,6\]/.test(home));
+    ok('a restaurant page records itself for the recent list (name, city, address; no tracking)', /id="recRec" hidden data-u="\/wa\/wenatchee\/[a-z0-9-]+" data-n="[^"]+" data-c="Wenatchee, WA"/.test(pg) && pg.includes('/static/recent.js'));
+    ok('the recent-places box is in Spanish', (await anon.req('/?lang=es')).out.includes('Sus lugares recientes')); anon.jar.zm_lang = 'en';
+    ok('the privacy page mentions the recent-places cookie', /recently opened/.test((await anon.req('/privacy')).out));
+  }
+
   // --- housekeeping: age rows, then the cleanup the server runs every 6 hours (also at start)
   await db.query(`UPDATE menus SET created_at = now() - interval '9 days' WHERE status = 'draft'`);   // the autosaved one above keeps its recent saved_at and must survive
   await db.query(`UPDATE phone_codes SET created_at = created_at - interval '8 days'`);

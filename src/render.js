@@ -143,7 +143,7 @@ function directory({ rows, total = rows.length, pageNo = 1, pages = 1, pageUrl =
     </div>
   </div>
   <div class="split" id="split" data-view="list">
-    <div class="list" id="list">${!searched ? `<div class="start"><h2>${t('Search to find menus')}</h2>
+    <div class="list" id="list">${!searched ? `<div class="start"><div class="recent" id="recent" hidden><p class="start-h">${t('Your recent places')} <button type="button" class="linklike" id="recentClear">${t('Clear')}</button></p><div class="recent-list" id="recentList"></div></div><h2>${t('Search to find menus')}</h2>
       <p>${t('Type a dish or restaurant name, pick a state, city or cuisine, or tap Near me. Menus appear once you search.')}</p>
       ${popular.length ? `<p class="start-h">${t('Popular searches')}</p><div class="chips">${popular.map(c => `<a class="chip" href="/?cuisine=${encodeURIComponent(c)}#results">${esc(c[0].toUpperCase() + c.slice(1))}</a>`).join('')}</div>` : ''}</div>`
       : rows.length ? rows.map(card).join('') + (pages > 1 ? `<nav class="pager" aria-label="${t('Pages')}">${pageNo > 1 ? `<a class="chip" rel="prev" href="${esc(pageUrl(pageNo - 1))}">← ${t('Previous')}</a>` : '<span></span>'}<span class="muted">${t('Page {n} of {m}', { n: pageNo, m: pages })}</span>${pageNo < pages ? `<a class="chip" rel="next" href="${esc(pageUrl(pageNo + 1))}">${t('Next')} →</a>` : '<span></span>'}</nav>` : '') :
@@ -154,8 +154,8 @@ function directory({ rows, total = rows.length, pageNo = 1, pages = 1, pageUrl =
   </div>
 </section>
 ${browse.blocks && browse.blocks.length ? `<section class="wrap browse-wrap">${browse.blocks.map(b => browseBlock(b.title, b.links)).join('')}</section>` : ''}
-<script id="points" type="application/json">${jsonForScript({ rows: points, filters: f, cartoKey: process.env.CARTO_KEY || '' })}</script>`,
-    scripts: ['/static/map.js']
+<script id="points" type="application/json">${jsonForScript({ rows: points, filters: f, cartoKey: process.env.CARTO_KEY || '', view: (process.env.MAP_HOME || '46.9,-120.6,6').split(',').map(Number) })}</script>`,
+    scripts: ['/static/map.js', '/static/recent.js']
   });
 }
 
@@ -319,6 +319,7 @@ function menuPage({ r, menu, lang, template, qr = '', reviews = { rows: [], coun
     <button type="button" class="qr-btn" id="qrOpen" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM18 18h3v3h-3zM18 14h3v2M14 18h2v3" fill="none" stroke="currentColor" stroke-width="2"/></svg>${L.share}</button></p>
   ${me?.isOwner ? `<div class="owner-bar"><span>✓ ${L.ownerBar}</span><span class="ob-act"><button type="button" class="btn" id="qeToggle">✏️ ${L.quickEdit}</button><a class="chip" href="/owner/${r.id}">${L.manage}</a></span></div>
   <script id="qeData" type="application/json">${jsonForScript({ id: r.id, lang, sections: menu?.data.sections || [] })}</script>` : ''}
+  <span id="recRec" hidden data-u="${esc(url)}" data-n="${esc(r.name)}" data-c="${esc([r.city, String(r.state).toUpperCase()].filter(Boolean).join(', '))}"></span>
   <article class="menu t-${esc(template)}" ${orders ? `data-sms="${esc(r.sms_number)}" data-phone="${esc(r.phone || r.sms_number)}" data-lang="${lang}"` : ''}>
     <header class="m-head"><h2>${esc(r.name)}</h2>
       ${tr(r.tagline, lang) ? `<p class="m-tag">${esc(tr(r.tagline, lang))}</p>` : ''}
@@ -359,7 +360,7 @@ function menuPage({ r, menu, lang, template, qr = '', reviews = { rows: [], coun
   <button type="button" class="btn" id="qrClose">${L.close}</button></div>
 </div>
 ${orders ? `<div class="cart" id="cart" data-remove="${L.remove}" data-add="${L.add}"><div class="cart-in"><div class="cart-lines" id="lines"></div><div class="cart-sum" id="sum"></div><div class="cart-act"><button id="clear" type="button">✕</button><a id="text" href="#">Text order</a></div></div></div>` : ''}`,
-    scripts: ['/static/share.js', '/static/reviews.js', ...(!r.claimed && me ? ['/static/closed.js'] : []), ...(jump ? ['/static/jump.js'] : []), ...(menu ? ['/static/fullscreen.js'] : []), ...(orders ? ['/static/order.js'] : []), ...(me?.isOwner ? ['/static/owner-edit.js'] : [])]
+    scripts: ['/static/share.js', '/static/recent.js', '/static/reviews.js', ...(!r.claimed && me ? ['/static/closed.js'] : []), ...(jump ? ['/static/jump.js'] : []), ...(menu ? ['/static/fullscreen.js'] : []), ...(orders ? ['/static/order.js'] : []), ...(me?.isOwner ? ['/static/owner-edit.js'] : [])]
   });
 }
 
@@ -734,7 +735,7 @@ function legalPage(which) {
 <h2>What we collect</h2>
 <ul><li><b>Your mobile number</b>, when you verify. It is used to stop spam, to tie your uploads and reviews to one person and to prove restaurant ownership. It is never shown publicly and never sold or used for marketing.</li>
 <li><b>What you post</b>: menu photos, the menu text, reviews and the display name you choose. These are public.</li>
-<li><b>Technical data</b>: your IP address with uploads, code requests and reports, used for rate limits and abuse prevention; and one cookie that keeps you verified for 30 days.</li>
+<li><b>Technical data</b>: your IP address with uploads, code requests and reports, used for rate limits and abuse prevention; one cookie that keeps you verified for 30 days; and one cookie that remembers the restaurants you recently opened, kept on your device so the home page can show them to you (you can clear it there). We do not use it for tracking or advertising.</li>
 <li><b>Your location</b>, only if you press "Near me". It stays in your browser and is not stored.</li></ul>
 <h2>Who we share it with</h2><p>Companies that run the service for us: our text-message provider receives your number to deliver the code; Anthropic's Claude API receives menu photos and text to read and translate them; map tiles and fonts load from CARTO, OpenStreetMap, Cloudflare and Google, which see your IP address; restaurant addresses (not your data) go to the US Census and OpenStreetMap geocoders.</p>
 <h2>How long we keep it</h2><p>Verification codes are deleted after 7 days. Unpublished drafts and their photos are deleted after ${process.env.DRAFT_DAYS || 7} days. Your number, reviews and uploads are kept until you delete them.</p>

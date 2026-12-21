@@ -296,5 +296,7 @@ module.exports = {
   'Previous': 'Anterior',
   'Next': 'Siguiente',
   'Page {n} of {m}': 'Página {n} de {m}',
-  'Data sources': 'Fuentes de datos'
+  'Data sources': 'Fuentes de datos',
+  'Your recent places': 'Sus lugares recientes',
+  'Clear': 'Borrar'
 };
