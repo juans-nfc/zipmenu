@@ -186,7 +186,8 @@ textarea.qe-in{resize:vertical;min-height:42px}
 .t-chalk{--jc:#ffd75e;--jf:700 23px Caveat,cursive}
 .t-modern{--jc:#111;--jf:800 15px Manrope,sans-serif}
 .jump{position:sticky;top:var(--navh,64px);z-index:900;background:inherit;border-top:1px solid color-mix(in srgb,var(--jc) 22%,transparent);border-bottom:1px solid color-mix(in srgb,var(--jc) 30%,transparent);box-shadow:0 8px 14px -10px rgba(0,0,0,.35)}
-.jump-in{display:flex;gap:22px;overflow-x:auto;padding:0 24px;scrollbar-width:none;-webkit-overflow-scrolling:touch;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 18px,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,transparent 0,#000 18px,#000 calc(100% - 28px),transparent)}
+.jump{display:flex;align-items:stretch}
+.jump-in{flex:1;min-width:0;display:flex;gap:22px;overflow-x:auto;padding:0 24px;scrollbar-width:none;-webkit-overflow-scrolling:touch;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 18px,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(90deg,transparent 0,#000 18px,#000 calc(100% - 28px),transparent)}
 .jump-in::-webkit-scrollbar{display:none}
 .jump a{flex:none;padding:13px 2px 10px;border-bottom:3px solid transparent;color:var(--jc);font:var(--jf);opacity:.62;text-decoration:none;white-space:nowrap}
 .jump a:hover{opacity:1}
@@ -208,3 +209,18 @@ html.fs .stage{padding:calc(52px + env(safe-area-inset-top)) 0 40px;max-width:no
 html.fs .menu{max-width:880px;border-radius:0;box-shadow:none;min-height:calc(100vh - 52px)}
 @media(min-width:900px){html.fs .menu{border-radius:0 0 18px 18px;box-shadow:0 10px 40px rgba(0,0,0,.12)}html.fs body{background:#ece7df}}
 @media print{.fs-btn,.fs-top{display:none}}
+
+/* search inside a long menu (lives in the sticky section bar) */
+.jsb{flex:none;margin-left:auto;background:none;border:0;color:var(--jc);padding:0 16px;cursor:pointer;opacity:.85}
+.jsb:hover{opacity:1}.jsb svg{width:21px;height:21px;display:block}
+.jsearch{display:none;flex:1;min-width:0;align-items:center;gap:8px;padding:7px 14px}
+.jump.searching .jump-in,.jump.searching .jsb{display:none}
+.jump.searching .jsearch{display:flex}
+.jsearch input{flex:1;min-width:0;font:inherit;font-size:16px;padding:8px 14px;border-radius:999px;border:1px solid color-mix(in srgb,var(--jc) 40%,transparent);background:rgba(255,255,255,.94);color:#191512}
+.jsearch button{flex:none;width:34px;height:34px;border-radius:50%;border:0;background:color-mix(in srgb,var(--jc) 16%,transparent);color:var(--jc);cursor:pointer;font:inherit;line-height:1}
+.jcount{flex:none;font-size:13px;white-space:nowrap;color:var(--jc);min-width:3.2em;text-align:right}
+.menu .hit{background:rgba(242,169,0,.2);box-shadow:0 0 0 2px rgba(242,169,0,.45);border-radius:8px}
+.menu .hit.cur{background:rgba(242,169,0,.38);box-shadow:0 0 0 3px #f2a900;animation:hitpulse .9s ease-out 1}
+@keyframes hitpulse{0%{box-shadow:0 0 0 12px rgba(242,169,0,.0)}100%{box-shadow:0 0 0 3px #f2a900}}
+@media (prefers-reduced-motion:reduce){.menu .hit.cur{animation:none}}
+@media print{.jsb,.jsearch{display:none}.menu .hit{background:none;box-shadow:none}}

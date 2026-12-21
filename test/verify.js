@@ -466,6 +466,19 @@ function lastCode(phone) {
     ok('the privacy page mentions the recent-places cookie', /recently opened/.test((await anon.req('/privacy')).out));
   }
 
+  // --- search inside a long menu
+  {
+    const sec = (n, names) => ({ id: 's' + n, name: { en: 'Section ' + n, es: 'Sección ' + n }, items: names.map((x, i) => ({ id: `i${n}${i}`, name: { en: x, es: x }, price: 5 + i })) });
+    const long = { sections: [sec(1, ['Al Pastor', 'Carne Asada', 'Lengua', 'Nopales']), sec(2, ['Burrito Supreme', 'Burrito Bowl', 'Quesadilla']), sec(3, ['Horchata', 'Jamaica', 'Mexican Coke']), sec(4, ['Flan', 'Churros'])] };
+    const lr = (await db.query(`INSERT INTO restaurants (state, city_slug, slug, name, city) VALUES ('wa','wenatchee','long-menu-test','Long Menu Test','Wenatchee') RETURNING id`)).rows[0];
+    const lm = (await db.query(`INSERT INTO menus (draft_key, restaurant_id, data, photos, source, status, published_at) VALUES ('longmenu-test', $1, $2, '{}', 'diner', 'published', now()) RETURNING id`, [lr.id, long])).rows[0];
+    await db.query(`UPDATE restaurants SET current_menu_id = $2 WHERE id = $1`, [lr.id, lm.id]);
+    const lp = (await anon.req('/wa/wenatchee/long-menu-test')).out;
+    ok('a long menu has the search button, box and script', lp.includes('id="jsb"') && lp.includes('id="jsearch"') && lp.includes('/static/msearch.js') && lp.includes('Search this menu'));
+    ok('a short menu does not', !(await anon.req(url)).out.includes('id="jsearch"'));
+    ok('the search box is in Spanish on the Spanish page', (await anon.req('/wa/wenatchee/long-menu-test?lang=es')).out.includes('Buscar en este menú')); anon.jar.zm_lang = 'en';
+  }
+
   // --- housekeeping: age rows, then the cleanup the server runs every 6 hours (also at start)
   await db.query(`UPDATE menus SET created_at = now() - interval '9 days' WHERE status = 'draft'`);   // the autosaved one above keeps its recent saved_at and must survive
   await db.query(`UPDATE phone_codes SET created_at = created_at - interval '8 days'`);
