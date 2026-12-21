@@ -305,6 +305,8 @@ function lastCode(phone) {
   ok('restaurant page: menu & prices title, dish names in description, breadcrumb + Restaurant JSON-LD, hreflang x-default',
     /<title>[^<]+ Menu &amp; Prices — Wenatchee, WA \| ZipMenu<\/title>/.test(rpg) && /<meta name="description" content="[^"]*Includes /.test(rpg) && rpg.includes('"@type":"BreadcrumbList"')
     && rpg.includes('"@type":"Restaurant"') && rpg.includes('hreflang="x-default"') && !/content="noindex/.test(rpg), meta(rpg, /<title>([^<]*)/));
+  const nSec = (rpg.match(/<section class="sec" id="s-\d+"/g) || []).length, hasJump = rpg.includes('id="jump"');
+  ok('sections have ids, and the jump bar shows only on long menus', nSec > 0 && hasJump === (nSec >= 4), `${nSec} sections, jump bar ${hasJump}`);
   const smx = (await anon.req('/sitemap.xml')).out;
   ok('sitemap lists state, city and restaurant pages with Spanish alternates', smx.includes('/wa</loc>') && smx.includes('/wa/wenatchee</loc>') && smx.includes(url) && smx.includes('hreflang="es"'));
   ok('Spanish city page has Spanish title', /<title>Menús de restaurantes en Wenatchee, WA/.test((await anon.req('/wa/wenatchee?lang=es')).out));

@@ -1,4 +1,4 @@
-# ZipMenu (zipmenu.com) — v0.5
+# ZipMenu (zipmenu.com) — v0.6
 
 Free AI menus and a directory for small, local restaurants. Anyone snaps a photo of a menu, Claude reads it into structured JSON (English + Spanish), the uploader checks it, and it goes live at `zipmenu.com/<state>/<city>/<restaurant>` in one of four templates.
 
@@ -38,6 +38,11 @@ Update to the latest version from GitHub:
 Local test without an API key: set `MOCK_EXTRACT=1` and every upload returns a sample menu.
 
 The schema in `src/schema.sql` is applied automatically on every start (idempotent).
+
+## What changed in v0.6
+
+- **Jump-to-section bar on long menus.** A menu with four or more sections gets a sticky row of buttons under the site header (Appetizers, Tacos, Drinks…). Tapping one scrolls to that section, and the current section stays highlighted as you scroll. It scrolls sideways on phones, works in English and Spanish, and hides during owner quick edit and when printing.
+- The website importer reads up to 12 menu images (`MAX_IMPORT_IMAGES`), and `MAX_PHOTOS` is documented for photo uploads.
 
 ## What changed in v0.5 (SEO)
 
@@ -100,7 +105,7 @@ Copy `./backups` to another machine or a cloud bucket; a backup on the same disk
 
 ## Checks
 
-`test/verify.js` walks the verify, upload, publish, claim, lock, search, limits, report, delete, Spanish, lookup, editor and autosave flows (90 checks; start the app with `I18N_REPORT=1` so the Spanish check can see missing translations). Run it only against a throwaway copy with an empty database (it creates and overwrites listings):
+`test/verify.js` walks the verify, upload, publish, claim, lock, search, limits, report, delete, Spanish, lookup, editor and autosave flows (91 checks; start the app with `I18N_REPORT=1` so the Spanish check can see missing translations). Run it only against a throwaway copy with an empty database (it creates and overwrites listings):
 
 ```bash
 MOCK_EXTRACT=1 SMS_PROVIDER=log GEOCODE=0 ADMIN_PHONES="(509) 555-0100" SESSION_SECRET=x DATABASE_URL=postgres://… node src/server.js > app.log 2>&1 &

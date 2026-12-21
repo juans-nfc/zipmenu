@@ -264,3 +264,13 @@ button,input,select,textarea{font:inherit}
 
 .maphint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:600;padding:10px 16px;border-radius:12px;background:rgba(23,17,14,.82);color:#fff;font-weight:600;font-size:15px;text-align:center;pointer-events:none;opacity:0;transition:opacity .2s;max-width:80%}
 .maphint.on{opacity:1}
+
+/* Jump-to-section bar on long menus */
+.jump{position:sticky;top:var(--navh,64px);z-index:900;margin:0 auto 12px;max-width:780px;background:rgba(255,255,255,.94);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border-bottom:1px solid rgba(0,0,0,.1);border-radius:0 0 14px 14px;box-shadow:0 6px 16px rgba(0,0,0,.08)}
+.jump-in{display:flex;gap:8px;overflow-x:auto;padding:10px 12px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.jump-in::-webkit-scrollbar{display:none}
+.jump a{flex:none;padding:8px 14px;border-radius:999px;border:1px solid rgba(0,0,0,.15);background:#fff;color:#191512;font-weight:600;font-size:14px;line-height:1.1;font-family:inherit;text-decoration:none;white-space:nowrap}
+.jump a.on{background:var(--night,#17110e);border-color:var(--night,#17110e);color:#fff}
+.sec{scroll-margin-top:var(--jumph,120px)}
+body.qe-on .jump{display:none}
+@media print{.jump{display:none}}
