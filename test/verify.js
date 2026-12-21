@@ -166,6 +166,36 @@ function lastCode(phone) {
   const hdr = (await anon.req('/')).headers;
   ok('security headers are sent', (hdr.get('content-security-policy') || '').includes("default-src 'self'"));
   ok('private pages are marked noindex', ((await anon.req('/claim/1')).headers.get('x-robots-tag') || '').includes('noindex'));
+  // --- metrics page, and the "claim your menu" text (CLAIM_TEXTS=1 must be set for the app AND for this script to test sending)
+  ok('metrics page is admin-only', (await anon.req('/admin/metrics')).status !== 200 && (await A.req('/admin/metrics')).status === 404 && (await A.req('/api/admin/metrics')).status === 403);
+  const mHtml = (await Z.req('/admin/metrics')).out, mJson = (await Z.req('/api/admin/metrics')).out;
+  ok('admin sees metrics page and JSON', mHtml.includes('restaurants with a menu') && mHtml.includes('Last 12 weeks') && mJson.totals?.with_menu >= 1 && mJson.weeks?.length === 12, JSON.stringify(mJson.totals || {}).slice(0, 120));
+  ok('metrics page count matches the real sitemap', mJson.sitemapUrls === ((await anon.req('/sitemap.xml')).out.match(/<loc>/g) || []).length, `${mJson.sitemapUrls}`);
+  const INV = process.env.CLAIM_TEXTS === '1';
+  const IU = await new User('(509) 555-0166').login();
+  const ue = await IU.upload(); const de = await IU.draft(ue.key);
+  de.restaurant.name = 'Invite Test Cafe'; de.restaurant.phone = '(509) 555-0199'; de.restaurant.city = 'Wenatchee'; de.restaurant.state = 'WA';
+  const pe = await IU.publish(ue.key, de.menu, de.restaurant); await sleep(400);
+  const inv = await one(`SELECT i.*, r.id rid FROM claim_invites i JOIN restaurants r ON r.id = i.restaurant_id WHERE r.name = 'Invite Test Cafe'`);
+  if (INV) {
+    ok('publishing for an unclaimed restaurant texts its phone once', pe.status === 200 && !!inv && inv.phone === '+15095550199' && inv.status === 'sent');
+    ok('the text carries the claim link and a STOP line', fs.readFileSync(LOG, 'utf8').split('\n').some(l => l.includes('[text]') && l.includes('0199') && l.includes('/c/' + inv.token) && l.includes('STOP')));
+    const us = await IU.upload(); const dus = await IU.draft(us.key);
+    dus.restaurant.name = 'Own Number Diner'; dus.restaurant.phone = IU.phone; dus.restaurant.city = 'Wenatchee'; dus.restaurant.state = 'WA';
+    await IU.publish(us.key, dus.menu, dus.restaurant); await sleep(300);
+    ok('the uploader is never texted about their own number', !!(await one(`SELECT 1 FROM restaurants WHERE name = 'Own Number Diner'`)) && !(await one(`SELECT 1 FROM claim_invites i JOIN restaurants r ON r.id = i.restaurant_id WHERE r.name = 'Own Number Diner'`)));
+    const u3 = await IU.upload({ restaurant_id: inv.rid }); const d3 = await IU.draft(u3.key); await IU.publish(u3.key, d3.menu, d3.restaurant); await sleep(300);
+    ok('a second publish does not text again', +(await one(`SELECT count(*) c FROM claim_invites WHERE restaurant_id = $1`, [inv.rid])).c === 1);
+    const lk = await anon.req('/c/' + inv.token);
+    ok('the link records the open and goes to the claim page', lk.status === 302 && lk.headers.get('location') === '/claim/' + inv.rid && !!(await one('SELECT opened_at FROM claim_invites WHERE id = $1', [inv.id])).opened_at);
+    ok('an unknown link goes to the owners page', (await anon.req('/c/nope')).headers.get('location') === '/owners');
+    ok('admin sees the text in the funnel', (await Z.req('/api/admin/metrics')).out.invites.total >= 1 && (await Z.req('/admin/metrics')).out.includes('Invite Test Cafe'));
+    await Z.post(`/api/admin/invite/${inv.id}/optout`);
+    ok('opt-out is saved against the number', !!(await one(`SELECT 1 FROM claim_invites WHERE id = $1 AND opted_out`, [inv.id])));
+  } else {
+    ok('claim texts are off by default: nothing is sent', !inv);
+  }
+  ok('/c/ links are kept out of search engines', (await anon.req('/robots.txt')).out.includes('Disallow: /c/'));
   const rp = await anon.post('/api/report', { restaurant_id: 1, kind: 'removal', body: 'Please remove our listing, we closed.', contact: 'owner@example.com' });
   ok('anyone can send a report; it reaches the admin screen', rp.status === 200 && (await Z.req('/admin')).out.includes('Please remove our listing'));
   ok('removal request needs a contact', (await anon.post('/api/report', { restaurant_id: 1, kind: 'removal', body: 'Please remove our listing.' })).status === 400);

@@ -612,6 +612,7 @@ function adminPage({ claims, reports, uploads, changes, spend, hidden, budgets }
     noindex: true,
     body: `<section class="wrap admin" id="admin">
   <h1>Admin</h1>
+  <p><a class="btn" href="/admin/metrics">Metrics and claim texts →</a></p>
   <div class="stats">
     <div><b>${+spend.texts}${budgets.sms ? ` / ${budgets.sms}` : ''}</b><span>codes sent, 24 h</span></div>
     <div><b>${+spend.reads}${budgets.ai ? ` / ${budgets.ai}` : ''}</b><span>menu reads, 24 h</span></div>
@@ -648,6 +649,70 @@ function adminPage({ claims, reports, uploads, changes, spend, hidden, budgets }
   });
 }
 
+// ---------- Metrics ----------
+function metricsPage({ totals: t, sitemapUrls, weeks, cities, invites: iv, recent, claimTexts, perDay }) {
+  const pct = (a, b) => (b ? Math.round((100 * a) / b) + '%' : '—');
+  const num = n => Number(n).toLocaleString('en-US');
+  const when = d => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const card = (v, label) => `<div><b>${v}</b><span>${label}</span></div>`;
+  const max = Math.max(1, ...weeks.map(w => Math.max(+w.added, +w.menus, +w.claimed)));
+  const bar = (n, cls) => `<i class="mt-bar ${cls}" style="width:${Math.round((60 * n) / max)}%"></i><em>${n}</em>`;
+  const link = x => `<a href="/${x.state}/${x.city_slug}/${x.slug}" target="_blank">${esc(x.name)}</a> <small>${esc(x.city)}, ${esc(x.state.toUpperCase())}</small>`;
+  const optBtn = i => `<button type="button" class="chip" data-url="/api/admin/invite/${i.id}/optout" data-body="{}">Never text again</button>`;
+  return page({
+    title: 'Metrics — ZipMenu', noindex: true,
+    body: `<section class="wrap admin" id="admin">
+  <h1>Metrics</h1>
+  <p class="muted"><a href="/admin">← Admin</a> · <a href="/api/admin/metrics" target="_blank">Download as JSON</a> (for a buyer's data room). Traffic isn't here: use Google Search Console for impressions and clicks.</p>
+  <p id="adStatus" class="status" role="status"></p>
+
+  <div class="stats">
+    ${card(num(t.with_menu), 'restaurants with a menu')}
+    ${card(pct(t.claimed, t.listings), `owner-claimed (${num(t.claimed)})`)}
+    ${card(pct(t.fresh90, t.with_menu), 'menus updated in 90 days')}
+  </div>
+  <div class="stats">
+    ${card(num(sitemapUrls), 'pages in the sitemap')}
+    ${card(num(t.cities), `${t.cities === 1 ? 'city' : 'cities'} in ${num(t.states)} state${t.states === 1 ? '' : 's'}`)}
+    ${card(num(t.owners), 'owner accounts')}
+  </div>
+
+  <div class="panel"><h2>Quality of the data</h2>
+    <table class="mt"><tbody>
+      <tr><td>Listings (visible)</td><td>${num(t.listings)}</td><td>${num(t.listings - t.with_menu)} without a menu yet</td></tr>
+      <tr><td>Menus by who added them</td><td>${num(t.owner_menus)} owner · ${num(t.diner_menus)} diner · ${num(t.web_menus)} from the web</td><td>${pct(t.owner_menus, t.with_menu)} owner-verified</td></tr>
+      <tr><td>Freshness</td><td>${num(t.fresh30)} in 30 days · ${num(t.fresh90)} in 90 days</td><td>${num(t.stale365)} over a year old</td></tr>
+      <tr><td>Complete listings</td><td>${pct(t.with_phone, t.with_menu)} have a phone · ${pct(t.with_address, t.with_menu)} an address</td><td>${pct(t.located, t.with_menu)} on the map</td></tr>
+      <tr><td>Contributions</td><td>${num(t.menu_versions)} menu versions · ${num(t.reviews)} reviews</td><td>${num(t.contributors)} contributors</td></tr>
+      <tr><td>Cuisine pages (2+ places)</td><td>${num(t.cuisine_pages)}</td><td></td></tr>
+    </tbody></table></div>
+
+  <div class="panel"><h2>Last 12 weeks</h2>
+    <table class="mt"><thead><tr><th>Week of</th><th>New listings</th><th>Menus published</th><th>Claimed</th></tr></thead><tbody>
+    ${weeks.map(w => `<tr><td>${esc(w.label)}</td><td>${bar(+w.added, 'a')}</td><td>${bar(+w.menus, 'b')}</td><td>${bar(+w.claimed, 'c')}</td></tr>`).join('')}
+    </tbody></table></div>
+
+  <div class="panel"><h2>Top cities</h2>
+    ${cities.length ? `<table class="mt"><thead><tr><th>City</th><th>Listings</th><th>With menu</th><th>Claimed</th></tr></thead><tbody>${cities.map(c =>
+      `<tr><td>${esc(c.city)}, ${esc(c.state.toUpperCase())}</td><td>${c.listings}</td><td>${c.with_menu}</td><td>${c.claimed} (${pct(+c.claimed, +c.listings)})</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No listings yet.</p>'}</div>
+
+  <div class="panel"><h2>Claim texts ${claimTexts ? '<small class="muted">· on</small>' : '<small class="muted">· off</small>'}</h2>
+    ${claimTexts ? `<p class="muted">One text per restaurant, sent when a diner publishes a menu for an unclaimed listing. Ceiling ${perDay} a day.</p>`
+      : `<p class="muted">Turned off. Set <code>CLAIM_TEXTS=1</code> in <code>.env</code> to start (read the README note on Twilio first).</p>`}
+    <div class="stats">
+      ${card(num(iv.total), 'texts sent')}
+      ${card(`${num(iv.opened)} (${pct(iv.opened, iv.sent)})`, 'opened the link')}
+      ${card(`${num(iv.claimed)} (${pct(iv.claimed, iv.sent)})`, 'claimed after')}
+    </div>
+    <p class="muted">${num(iv.today)} in the last 24 h · ${num(iv.failed)} failed to send · ${num(iv.opted_out)} opted out. “Opened” can include link previews, so treat it as an upper bound.</p>
+    ${recent.map(i => `<div class="ad-row"><div>${link(i)}<br><small>${when(i.created_at)} · ${esc(i.status)}${i.error ? ' (' + esc(i.error) + ')' : ''} · ${i.opened_at ? 'opened' : 'not opened'}${i.claimed ? ' · <b>claimed</b>' : ''}${i.opted_out ? ' · opted out' : ''}</small></div>
+      <div class="ad-act">${i.opted_out ? '' : optBtn(i)}</div></div>`).join('')}
+  </div>
+</section>`,
+    scripts: ['/static/admin.js']
+  });
+}
+
 // ---------- Terms, privacy, content policy ----------
 // Starter text. Have a lawyer read these before launch; they are written to match what the code actually does.
 function legalPage(which) {
@@ -671,6 +736,7 @@ function legalPage(which) {
 <li><b>Your location</b>, only if you press "Near me". It stays in your browser and is not stored.</li></ul>
 <h2>Who we share it with</h2><p>Companies that run the service for us: our text-message provider receives your number to deliver the code; Anthropic's Claude API receives menu photos and text to read and translate them; map tiles and fonts load from CARTO, OpenStreetMap, Cloudflare and Google, which see your IP address; restaurant addresses (not your data) go to the US Census and OpenStreetMap geocoders.</p>
 <h2>How long we keep it</h2><p>Verification codes are deleted after 7 days. Unpublished drafts and their photos are deleted after ${process.env.DRAFT_DAYS || 7} days. Your number, reviews and uploads are kept until you delete them.</p>
+<h2>Texts to restaurants</h2><p>When someone adds a menu for a restaurant that has no owner on ZipMenu yet, we may send one text to that restaurant's public business phone number with a link to claim the listing. We send at most one, and reply STOP to opt out, or contact us and we will never text that number again.</p>
 <h2>Your choices</h2><p>You can delete your number, reviews and claim requests at any time on the <a href="/account">Your data</a> page. Menus you uploaded stay online but are no longer linked to you. For anything else, email ${mail}.</p>
 <h2>Children</h2><p>ZipMenu is not directed to children under 13 and phone verification is for adults.</p>`],
     content: ['Content Policy', `
@@ -690,4 +756,4 @@ function message({ title, text, status = 200 }) {
   return { status, html: page({ title: `${tt(title)} — ZipMenu`, body: `<section class="wrap narrow"><h1>${t(title)}</h1><p>${t(text)}</p><p><a class="btn" href="/">${t('Back to ZipMenu')}</a></p></section>` }) };
 }
 
-module.exports = { page, directory, addPage, reviewPage, menuPage, posterPage, ownersPage, claimPage, ownerPage, adminPage, reportPage, accountPage, legalPage, message, esc, TEMPLATES };
+module.exports = { page, directory, addPage, reviewPage, menuPage, posterPage, ownersPage, claimPage, ownerPage, adminPage, metricsPage, reportPage, accountPage, legalPage, message, esc, TEMPLATES };

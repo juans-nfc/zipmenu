@@ -166,3 +166,18 @@ UPDATE menus m SET source = 'owner' FROM restaurants r
 
 -- v0.3: drafts are saved while being edited; keep them for DRAFT_DAYS after the last save
 ALTER TABLE menus ADD COLUMN IF NOT EXISTS saved_at TIMESTAMPTZ;
+
+-- v0.10: one text per restaurant inviting its owner to claim the listing (see src/invites.js)
+CREATE TABLE IF NOT EXISTS claim_invites (
+  id            SERIAL PRIMARY KEY,
+  restaurant_id INTEGER NOT NULL UNIQUE REFERENCES restaurants(id) ON DELETE CASCADE,
+  phone         TEXT NOT NULL,                     -- E.164 number the text went to (the restaurant's public phone)
+  token         TEXT NOT NULL UNIQUE,              -- the short link in the text: /c/<token>
+  status        TEXT NOT NULL DEFAULT 'sent',      -- sent | failed
+  error         TEXT,
+  opened_at     TIMESTAMPTZ,                       -- first time the link was opened (link previews can count)
+  opted_out     BOOLEAN NOT NULL DEFAULT FALSE,    -- never text this number again
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS claim_invites_phone_idx ON claim_invites (phone);
+CREATE INDEX IF NOT EXISTS claim_invites_created_idx ON claim_invites (created_at);

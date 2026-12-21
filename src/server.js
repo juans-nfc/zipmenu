@@ -12,6 +12,7 @@ const R = require('./render');
 const i18n = require('./i18n');
 const geo = require('./geocode');
 const { publishDraft, PublishError, menuText } = require('./publish');
+const invites = require('./invites');
 const { sanitizeMenu, sanitizeRestaurant } = require('./menu');
 const phone = require('./phone');
 const reviews = require('./reviews');
@@ -150,7 +151,7 @@ app.get('/', wrap((req, res) => renderDirectory(req, res)));
 
 // ---------- Search engines ----------
 app.get('/robots.txt', (req, res) => res.type('text/plain').send(
-  `User-agent: *\nDisallow: /api/\nDisallow: /review/\nDisallow: /owner/\nDisallow: /claim/\nDisallow: /admin\nDisallow: /account\nDisallow: /report\nDisallow: /uploads/\n\nSitemap: ${SITE}/sitemap.xml\n`));
+  `User-agent: *\nDisallow: /api/\nDisallow: /review/\nDisallow: /owner/\nDisallow: /claim/\nDisallow: /c/\nDisallow: /admin\nDisallow: /account\nDisallow: /report\nDisallow: /uploads/\n\nSitemap: ${SITE}/sitemap.xml\n`));
 app.get('/sitemap.xml', wrap(async (req, res) => {
   const x = v => String(v).replace(/[<>&'"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
   const day = d => new Date(d).toISOString().slice(0, 10);
@@ -330,7 +331,9 @@ app.post('/api/review/:key/publish', express.json({ limit: '1mb' }), wrap(async 
   if (d && (d.uploader_phone_id ? d.uploader_phone_id !== p.id : !p.isAdmin)) return res.status(403).json({ error: 'Only the person who uploaded this menu can publish it.' });
   try {
     const samePlace = req.body.same_place === true ? true : req.body.same_place === false ? false : undefined;
-    const { url } = await publishDraft(req.params.key, req.body.menu, req.body.restaurant, { actor: p.id, trusted: !d?.uploader_phone_id && p.isAdmin, samePlace });
+    const trusted = !d?.uploader_phone_id && p.isAdmin;
+    const { url, restaurant } = await publishDraft(req.params.key, req.body.menu, req.body.restaurant, { actor: p.id, trusted, samePlace });
+    if (!trusted) invites.maybeInvite(restaurant, p.e164);   // not awaited: a slow text must not slow the publish
     res.json({ url });
   } catch (e) {
     if (e instanceof PublishError) return res.status(e.status).json({ error: e.message, ...(e.extra || {}) });
@@ -377,6 +380,7 @@ app.get('/owners', wrap(async (req, res) => {
 app.get('/claim', (req, res) => res.redirect('/owners'));
 app.use(reviews.router);
 app.use(owner.router);
+app.use(invites.router);
 app.use(admin.router);
 
 // ---------- City and restaurant pages ----------

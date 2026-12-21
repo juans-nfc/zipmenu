@@ -108,6 +108,28 @@ const providers = {
 };
 const provider = providers[PROVIDER] || providers.log;
 
+// Plain text messages (not codes), used for the one "claim your menu" text. Verify services can't send these,
+// so Twilio needs a number or Messaging Service (TWILIO_FROM / TWILIO_MESSAGING_SID), Telnyx needs TELNYX_FROM.
+const texters = {
+  log: async (to, body) => { console.log(`[text] to ${mask(to)}: ${body}`); },
+  textbee: async (to, body) => {
+    await post(`https://api.textbee.dev/api/v1/gateway/devices/${process.env.TEXTBEE_DEVICE_ID}/send-sms`, {
+      headers: { 'x-api-key': process.env.TEXTBEE_API_KEY }, json: { recipients: [to], message: body } });
+  },
+  twilio: async (to, body) => {
+    const from = process.env.TWILIO_MESSAGING_SID ? { MessagingServiceSid: process.env.TWILIO_MESSAGING_SID } : process.env.TWILIO_FROM ? { From: process.env.TWILIO_FROM } : null;
+    if (!from) throw new Error('Set TWILIO_FROM or TWILIO_MESSAGING_SID in .env to send claim texts (Twilio Verify can only send codes).');
+    await post(`https://api.twilio.com/2010-04-01/Accounts/${process.env.TWILIO_ACCOUNT_SID}/Messages.json`, {
+      auth: `${process.env.TWILIO_ACCOUNT_SID}:${process.env.TWILIO_AUTH_TOKEN}`, form: { To: to, Body: body, ...from } });
+  },
+  telnyx: async (to, body) => {
+    if (!process.env.TELNYX_FROM) throw new Error('Set TELNYX_FROM in .env to send claim texts.');
+    await post('https://api.telnyx.com/v2/messages', { headers: { Authorization: `Bearer ${process.env.TELNYX_API_KEY}` },
+      json: { from: process.env.TELNYX_FROM, to, text: body } });
+  }
+};
+const sendText = (to, body) => (texters[PROVIDER] || texters.log)(to, body);
+
 // ---------- flow ----------
 const sameHash = (a, b) => { const x = Buffer.from(a || ''), y = Buffer.from(b || ''); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 
@@ -275,5 +297,5 @@ async function checkUploadQuota(phoneId) {
   }
 }
 
-module.exports = { startVerification, checkVerification, startClaim, checkClaim, mask, setCookie, clearCookie, currentPhone, checkUploadQuota, normalize, VerifyError, PROVIDER,
+module.exports = { startVerification, checkVerification, startClaim, checkClaim, mask, setCookie, clearCookie, currentPhone, checkUploadQuota, normalize, sendText, VerifyError, PROVIDER,
   budgets: { sms: SMS_DAILY_BUDGET, ai: AI_DAILY_BUDGET }, TURNSTILE_ON: !!TURNSTILE_SECRET };

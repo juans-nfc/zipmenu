@@ -51,6 +51,74 @@ router.get('/admin', wrap(async (req, res) => {
     spend: spend.rows[0], hidden: hidden.rows, budgets: phone.budgets }));
 }));
 
+// ---------- Metrics: the numbers a buyer, investor or you will ask for ----------
+async function loadMetrics() {
+  const one = async (sql, p) => (await q(sql, p)).rows[0];
+  const t = await one(`
+    SELECT count(*) FILTER (WHERE NOT r.is_hidden) listings,
+           count(*) FILTER (WHERE NOT r.is_hidden AND r.current_menu_id IS NOT NULL) with_menu,
+           count(*) FILTER (WHERE NOT r.is_hidden AND r.claimed) claimed,
+           count(DISTINCT r.owner_phone_id) FILTER (WHERE NOT r.is_hidden AND r.claimed) owners,
+           count(*) FILTER (WHERE NOT r.is_hidden AND m.source = 'owner') owner_menus,
+           count(*) FILTER (WHERE NOT r.is_hidden AND m.source = 'diner') diner_menus,
+           count(*) FILTER (WHERE NOT r.is_hidden AND m.source = 'web') web_menus,
+           count(*) FILTER (WHERE NOT r.is_hidden AND m.published_at > now() - interval '30 days') fresh30,
+           count(*) FILTER (WHERE NOT r.is_hidden AND m.published_at > now() - interval '90 days') fresh90,
+           count(*) FILTER (WHERE NOT r.is_hidden AND m.published_at <= now() - interval '365 days') stale365,
+           count(*) FILTER (WHERE NOT r.is_hidden AND r.current_menu_id IS NOT NULL AND COALESCE(r.phone, '') <> '') with_phone,
+           count(*) FILTER (WHERE NOT r.is_hidden AND r.current_menu_id IS NOT NULL AND COALESCE(r.address, '') <> '') with_address,
+           count(*) FILTER (WHERE NOT r.is_hidden AND r.current_menu_id IS NOT NULL AND r.lat IS NOT NULL) located,
+           count(DISTINCT (r.state, r.city_slug)) FILTER (WHERE NOT r.is_hidden AND r.current_menu_id IS NOT NULL) cities,
+           count(DISTINCT r.state) FILTER (WHERE NOT r.is_hidden AND r.current_menu_id IS NOT NULL) states,
+           count(DISTINCT (r.state, r.city_slug)) FILTER (WHERE NOT r.is_hidden) map_cities,
+           count(DISTINCT r.state) FILTER (WHERE NOT r.is_hidden) map_states
+    FROM restaurants r LEFT JOIN menus m ON m.id = r.current_menu_id`);
+  const x = await one(`SELECT (SELECT count(*) FROM menus WHERE status IN ('published','replaced')) menu_versions,
+                              (SELECT count(*) FROM reviews WHERE NOT hidden) reviews,
+                              (SELECT count(DISTINCT uploader_phone_id) FROM menus WHERE status IN ('published','replaced') AND uploader_phone_id IS NOT NULL) contributors,
+                              (SELECT count(*) FROM (SELECT 1 FROM restaurants WHERE NOT is_hidden AND cuisine <> '' GROUP BY state, city_slug, lower(cuisine) HAVING count(*) >= 2) z) cuisine_pages`);
+  const weeks = (await q(`
+    SELECT to_char(w, 'Mon DD') label,
+      (SELECT count(*) FROM restaurants r WHERE NOT r.is_hidden AND r.created_at >= w AND r.created_at < w + interval '7 days') added,
+      (SELECT count(*) FROM menus m WHERE m.status IN ('published','replaced') AND m.published_at >= w AND m.published_at < w + interval '7 days') menus,
+      (SELECT count(*) FROM restaurants r WHERE NOT r.is_hidden AND r.claimed_at >= w AND r.claimed_at < w + interval '7 days') claimed
+    FROM generate_series(date_trunc('week', now()) - interval '11 weeks', date_trunc('week', now()), interval '1 week') w ORDER BY w`)).rows;
+  const cities = (await q(`
+    SELECT city, state, count(*) listings, count(*) FILTER (WHERE current_menu_id IS NOT NULL) with_menu, count(*) FILTER (WHERE claimed) claimed
+    FROM restaurants WHERE NOT is_hidden GROUP BY city, state ORDER BY with_menu DESC, listings DESC LIMIT 15`)).rows;
+  const inv = await one(`SELECT count(*) total, count(*) FILTER (WHERE status = 'sent') sent, count(*) FILTER (WHERE status = 'failed') failed,
+                                count(*) FILTER (WHERE opened_at IS NOT NULL) opened, count(*) FILTER (WHERE opted_out) opted_out,
+                                count(*) FILTER (WHERE i.created_at > now() - interval '1 day') today,
+                                count(*) FILTER (WHERE r.claimed AND r.claimed_at >= i.created_at) claimed
+                         FROM claim_invites i JOIN restaurants r ON r.id = i.restaurant_id`);
+  const recent = (await q(`SELECT i.id, i.status, i.error, i.opened_at, i.opted_out, i.created_at, i.phone, r.id rid, r.name, r.city, r.state, r.city_slug, r.slug,
+                                  (r.claimed AND r.claimed_at >= i.created_at) claimed
+                           FROM claim_invites i JOIN restaurants r ON r.id = i.restaurant_id ORDER BY i.created_at DESC LIMIT 20`)).rows;
+  const n = v => +v || 0;
+  // same rules as /sitemap.xml: state and city pages exist for every visible listing, restaurant pages only with a menu
+  const sitemapUrls = 2 + n(t.map_states) + n(t.map_cities) + n(x.cuisine_pages) + n(t.with_menu);
+  return { totals: Object.fromEntries(Object.entries({ ...t, ...x }).filter(([k]) => !k.startsWith('map_')).map(([k, v]) => [k, n(v)])), sitemapUrls, weeks, cities, invites: Object.fromEntries(Object.entries(inv).map(([k, v]) => [k, n(v)])), recent };
+}
+
+router.get('/admin/metrics', wrap(async (req, res) => {
+  if (!(await adminOnly(req, res))) return;
+  res.type('html').send(R.metricsPage({ ...(await loadMetrics()), claimTexts: require('./invites').ON, perDay: require('./invites').PER_DAY }));
+}));
+router.get('/api/admin/metrics', wrap(async (req, res) => {
+  if (!(await adminOnly(req, res, true))) return;
+  const { recent, ...m } = await loadMetrics();
+  res.json({ asOf: new Date().toISOString(), ...m });
+}));
+
+// Never text this restaurant's number again
+router.post('/api/admin/invite/:id/optout', express.json(), wrap(async (req, res) => {
+  if (!(await adminOnly(req, res, true))) return;
+  const i = (await q('SELECT phone FROM claim_invites WHERE id = $1', [+req.params.id || 0])).rows[0];
+  if (!i) return fail(res, 404, 'Not found.');
+  await q('UPDATE claim_invites SET opted_out = true WHERE phone = $1', [i.phone]);
+  res.json({ ok: true });
+}));
+
 router.post('/api/admin/claim/:id', express.json(), wrap(async (req, res) => {
   if (!(await adminOnly(req, res, true))) return;
   const c = (await q(`SELECT * FROM claims WHERE id = $1 AND status = 'pending'`, [+req.params.id || 0])).rows[0];

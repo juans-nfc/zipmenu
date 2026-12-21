@@ -1,4 +1,4 @@
-# ZipMenu (zipmenu.com) — v0.9
+# ZipMenu (zipmenu.com) — v0.10
 
 Free AI menus and a directory for small, local restaurants. Anyone snaps a photo of a menu, Claude reads it into structured JSON (English + Spanish), the uploader checks it, and it goes live at `zipmenu.com/<state>/<city>/<restaurant>` in one of four templates.
 
@@ -38,6 +38,14 @@ Update to the latest version from GitHub:
 Local test without an API key: set `MOCK_EXTRACT=1` and every upload returns a sample menu.
 
 The schema in `src/schema.sql` is applied automatically on every start (idempotent).
+
+## What changed in v0.10 (metrics and claim texts)
+
+- **Metrics page** (admin only): `/admin/metrics`, linked from `/admin`. Shows restaurants with a menu, owner-claimed %, menu freshness (30/90 days, over a year), who added the menus (owner / diner / web), listing completeness (phone, address, on the map), contributors, pages in the sitemap, the last 12 weeks of growth, top cities, and the claim-text funnel. `/api/admin/metrics` returns the same as JSON for a data room. It does not show web traffic: use Google Search Console for that.
+- **Claim-your-menu text.** When a diner publishes a menu for a restaurant nobody owns, the restaurant's public phone gets one text with a link (`/c/<code>`). The link records the open and lands on the normal claim page, so owning the listing still needs the usual check (a code to that phone, or admin approval). **Off by default**: set `CLAIM_TEXTS=1`.
+  - Rules built in: one text per restaurant ever, never to the person who uploaded, never to an opted-out number, ceiling `CLAIM_TEXTS_PER_DAY` (default 20), never from bulk imports or admin publishes. Failed sends are recorded and never fail the publish.
+  - **Before you turn it on:** Twilio *Verify* (what you use for codes) cannot send ordinary texts. You need a Twilio number or Messaging Service registered for A2P 10DLC, then set `TWILIO_FROM` or `TWILIO_MESSAGING_SID`. Many restaurant numbers are landlines and can't receive texts; those show as sent but are never opened. Twilio handles STOP replies by itself; to suppress a number by hand use "Never text again" on the metrics page. The privacy policy now mentions these texts.
+- Tests: 105 checks (`CLAIM_TEXTS=1` on both the app and the test script also tests sending).
 
 ## What changed in v0.9 (saffron brand)
 

@@ -267,3 +267,8 @@ button,input,select,textarea{font:inherit}
 
 /* Dark surfaces always use the bright green for text */
 .hero,.nav,.foot,.tabbar{--zip-t:var(--zip-hi)}
+
+.mt{width:100%;border-collapse:collapse;font-size:15px}.mt th{text-align:left;color:var(--mute);font-weight:600;padding:4px 8px 6px 0}
+.mt td{padding:7px 8px 7px 0;border-top:1px solid var(--line);vertical-align:middle}
+.mt-bar{display:inline-block;height:10px;border-radius:5px;min-width:2px;vertical-align:middle;margin-right:6px}
+.mt-bar.a{background:var(--zip)}.mt-bar.b{background:#3b82a6}.mt-bar.c{background:#2f9e6b}.mt em{font-style:normal;color:var(--mute);font-size:13px}
