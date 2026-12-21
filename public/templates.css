@@ -78,7 +78,7 @@ button.item{cursor:pointer}
 .cart-sum{font-weight:700}.cart-sum small{display:block;font-weight:400;color:var(--mute);font-size:13px}
 .cart-act{display:flex;gap:8px}
 .cart a,.cart button{min-height:44px;padding:10px 16px;border-radius:999px;font-weight:700;text-decoration:none;display:inline-flex;align-items:center}
-.cart a{background:var(--zip);color:#fff}
+.cart a{background:var(--zip);color:var(--on-zip,#1c1917)}
 .cart button{border:2px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
 
 /* Contact block per template */
@@ -137,7 +137,7 @@ button.item{cursor:pointer}
 .star-pick input{position:absolute;opacity:0;width:1px;height:1px}
 .star-pick label{font-size:34px;line-height:1;color:var(--line);cursor:pointer;padding:2px}
 .star-row label:hover,.star-row label:hover~label,.star-row input:checked~label{color:#e6a100}
-.star-pick input:focus-visible+label{outline:3px solid var(--zip);border-radius:6px}
+.star-pick input:focus-visible+label{outline:3px solid var(--zip-t,#8a5a00);border-radius:6px}
 .rv{padding:14px 0;border-top:1px solid var(--line)}
 .rv header{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:15px}
 .rv header .ok{font-size:13px}.rv time{color:var(--mute);font-size:13px}

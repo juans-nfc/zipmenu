@@ -8,7 +8,7 @@
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const hue = s => [...String(s).toLowerCase()].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
   const fmt = d => new Date(d).toLocaleDateString(ES ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-  const PIN = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 45s15-14.5 15-26a15 15 0 0 0-30 0c0 11.5 15 26 15 26z" fill="#0a7d61" stroke="#fff" stroke-width="2.5"/><g fill="#fff"><rect x="17.5" y="8" width="6" height="2.6" rx="1.1"/><rect x="24.5" y="11.4" width="6" height="2.6" rx="1.1"/><rect x="17.5" y="14.8" width="6" height="2.6" rx="1.1"/><rect x="24.5" y="18.2" width="6" height="2.6" rx="1.1"/></g><rect x="20.5" y="22.2" width="7" height="9" rx="2.4" fill="#fff"/><circle cx="24" cy="27.8" r="1.7" fill="#0a7d61"/></svg>';
+  const PIN = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 45s15-14.5 15-26a15 15 0 0 0-30 0c0 11.5 15 26 15 26z" fill="#f2a900" stroke="#fff" stroke-width="2.5"/><g fill="#1c1917"><rect x="17.5" y="8" width="6" height="2.6" rx="1.1"/><rect x="24.5" y="11.4" width="6" height="2.6" rx="1.1"/><rect x="17.5" y="14.8" width="6" height="2.6" rx="1.1"/><rect x="24.5" y="18.2" width="6" height="2.6" rx="1.1"/></g><rect x="20.5" y="22.2" width="7" height="9" rx="2.4" fill="#1c1917"/><circle cx="24" cy="27.8" r="1.7" fill="#f2a900"/></svg>';
 
   let map, layer, meDot = null, markers = new Map(), quiet = true, userTouched = false;
 
