@@ -291,5 +291,10 @@ module.exports = {
   'Cities in {place}': 'Ciudades en {place}',
   'Cuisines in {place}': 'Tipos de comida en {place}',
   'More in {place}': 'Más en {place}',
-  'All restaurants in {place}': 'Todos los restaurantes en {place}'
+  'All restaurants in {place}': 'Todos los restaurantes en {place}',
+  'Pages': 'Páginas',
+  'Previous': 'Anterior',
+  'Next': 'Siguiente',
+  'Page {n} of {m}': 'Página {n} de {m}',
+  'Data sources': 'Fuentes de datos'
 };

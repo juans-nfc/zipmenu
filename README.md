@@ -218,6 +218,19 @@ docker compose exec app node src/import.js seed/wenatchee-batch2.csv            
 - Everything the browser sends back is re-validated (`src/menu.js`): lengths capped, prices parsed, unknown fields dropped.
 - All text is HTML-escaped on render; JSON in pages is `<`-escaped.
 
+## Fill Washington and Oregon from an open dataset (v0.11)
+
+Restaurants with no menu yet can be loaded from the Overture Maps Places dataset (CDLA Permissive 2.0 / Apache 2.0; includes Foursquare Open Source Places). Do not use OpenStreetMap data (share-alike) or scrape Google or Yelp.
+
+1. On any machine with Python 3: `pip install duckdb`, then `python3 tools/overture_export.py --list-categories` to see which categories the dataset has, then `python3 tools/overture_export.py` (writes `places-wa-or.csv`; options `--states`, `--release`, `--out`).
+2. Copy the CSV into the app container: `docker compose cp places-wa-or.csv app:/tmp/places.csv`.
+3. Look first: `docker compose exec app node src/import-places.js /tmp/places.csv --dry-run`. It prints what it would add and what it skipped, with examples.
+4. Then run it without `--dry-run`. It is safe to repeat: rows already imported, or already listed (same phone, or same name at the same street), are never duplicated or overwritten.
+
+Rules: no chains (`src/chains.js`, add names there), no closed places, nothing under `--min-confidence` (default 0.55), no non-food places. Dataset phone numbers are saved with `phone_source = 'dataset'`, so they never allow an instant claim; an admin approves those claims.
+
+Search and indexing with many menu-less listings: the directory pages 48 at a time (`PAGE_SIZE`), page 2+ is `noindex, follow`, and a state, city or cuisine page is indexed and put in the sitemap only when it has at least one menu (cuisine pages: two). Listings without a menu stay out of the sitemap and are `noindex`. `/data-sources` carries the license credit and a note that the data was changed; keep it linked in the footer.
+
 ## Next
 
 Polish and features from the launch-readiness review that are still open: structured hours and "Open now", jump-to-section bar and print layout, stale-menu notice, share-preview image, directory pagination and fuzzy search, owner rename/move, multiple managers, version history, view counts, embeddable menu, specials, print-ready menus, bulk seeding with a chain filter.

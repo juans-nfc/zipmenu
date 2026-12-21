@@ -345,6 +345,51 @@ function lastCode(phone) {
   ok('Spanish city page has Spanish title', /<title>Menús de restaurantes en Wenatchee, WA/.test((await anon.req('/wa/wenatchee?lang=es')).out));
   anon.jar.zm_lang = 'en';
 
+  // --- v0.11: restaurants from the open dataset (no menus), paging, menu-aware indexing
+  {
+    const { execFileSync } = require('child_process'), os = require('os'), path = require('path');
+    const H = 'id,name,category,hierarchy,basic_category,confidence,phone,website,address,city,state,zip,lat,lng,brand,status';
+    const rows = [];
+    for (let i = 1; i <= 30; i++) rows.push([`g${i}`, `Leaf Cafe ${String.fromCharCode(64 + (i % 26) + 1)}${i}`, 'mexican_restaurant', 'food_and_drink>restaurant>mexican_restaurant', 'restaurant', 0.9, `(509) 555-02${String(i).padStart(2, '0')}`, 'https://www.example.com/x?utm=1', `${100 + i} Front St`, 'LEAVENWORTH', 'WA', '98826', 47.59, -120.66, '', 'open']);
+    rows.push(['d1', 'TACO TIME', 'restaurant', 'food_and_drink>restaurant', 'restaurant', 0.95, '', '', '1 Main St', 'Leavenworth', 'WA', '98826', 47.6, -120.6, '', 'open']);   // chain
+    rows.push(['d2', 'Old Diner', 'diner', 'food_and_drink>restaurant>diner', 'restaurant', 0.9, '', '', '5 Pine St', 'Leavenworth', 'WA', '98826', 47.6, -120.6, '', 'closed']);
+    rows.push(['d3', 'Maybe Grill', 'restaurant', 'food_and_drink>restaurant', 'restaurant', 0.2, '', '', '6 Pine St', 'Leavenworth', 'WA', '98826', 47.6, -120.6, '', 'open']);
+    rows.push(['d4', 'Boise Burgers', 'burger_restaurant', 'food_and_drink>restaurant', 'restaurant', 0.9, '', '', '7 Pine St', 'Boise', 'ID', '83702', 43.6, -116.2, '', 'open']);
+    rows.push(['d5', 'Shell Gas', 'gas_station', 'retail>gas_station', 'gas_station', 0.9, '', '', '8 Pine St', 'Leavenworth', 'WA', '98826', 47.6, -120.6, '', 'open']);
+    rows.push(['d6', 'Duplicate By Phone', 'restaurant', 'food_and_drink>restaurant', 'restaurant', 0.9, '(509) 555-0201', '', '9 Pine St', 'Leavenworth', 'WA', '98826', 47.6, -120.6, '', 'open']);
+    rows.push(['d7', 'Brand Pizza', 'pizza_restaurant', 'food_and_drink>restaurant', 'restaurant', 0.9, '', '', '10 Pine St', 'Leavenworth', 'WA', '98826', 47.6, -120.6, 'Brand Pizza Co', 'open']);
+    rows.push(['d8', 'Portland Pho', 'vietnamese_restaurant', 'food_and_drink>restaurant>vietnamese_restaurant', 'restaurant', 0.9, '(503) 555-0140', '', '4 Oak Ave', 'Portland', 'OR', '97201', 45.5, -122.6, '', 'open']);
+    const csvq = v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
+    const f = path.join(os.tmpdir(), `places-${process.pid}.csv`);
+    fs.writeFileSync(f, [H, ...rows.map(r => r.map(csvq).join(','))].join('\n'));
+    const before = +(await one(`SELECT count(*) n FROM restaurants`)).n;
+    const dry = execFileSync('node', ['src/import-places.js', f, '--dry-run', '--states', 'wa,or'], { encoding: 'utf8' });
+    ok('dry run reports what it would add and changes nothing', /would add: 31 listings/.test(dry) && +(await one(`SELECT count(*) n FROM restaurants`)).n === before, dry.split('\n').find(l => /would add/.test(l)));
+    const run1 = execFileSync('node', ['src/import-places.js', f, '--states', 'wa,or'], { encoding: 'utf8' });
+    const added = +(await one(`SELECT count(*) n FROM restaurants`)).n - before;
+    ok('import adds good rows only (no chain, closed, low-confidence, other-state, gas station, brand, duplicate-phone)', added === 31 && /chain/.test(run1) && /closed/.test(run1) && /low confidence/.test(run1) && /not a restaurant/.test(run1) && /already listed/.test(run1), run1.split('\n').slice(2, 14).join(' | '));
+    ok('imported rows: Title-cased city, clean website, cuisine, dataset phone source, map position',
+      !!(await one(`SELECT 1 x FROM restaurants WHERE data_source='overture' AND source_id='g1' AND city='Leavenworth' AND website='example.com/x' AND cuisine='Mexican' AND phone_source='dataset' AND lat IS NOT NULL`)));
+    ok('an ALL-CAPS-free good name is kept and OR rows are imported with their state', !!(await one(`SELECT 1 x FROM restaurants WHERE source_id='d8' AND state='or' AND cuisine='Vietnamese'`)));
+    const run2 = execFileSync('node', ['src/import-places.js', f, '--states', 'wa,or'], { encoding: 'utf8' });
+    ok('running the import again adds nothing', /added: 0 listings/.test(run2) && +(await one(`SELECT count(*) n FROM restaurants`)).n - before === added);
+    const claimable = await one(`SELECT id FROM restaurants WHERE source_id='g2'`);
+    ok('dataset phone does not allow an instant claim', (await one(`SELECT phone_source FROM restaurants WHERE id=$1`, [claimable.id])).phone_source === 'dataset');
+
+    // paging: 30 menu-less listings in Leavenworth, page size 12 in this run
+    const c1 = (await anon.req('/wa/leavenworth')).out, c2 = (await anon.req('/wa/leavenworth?page=2')).out, c3 = (await anon.req('/wa/leavenworth?page=3')).out;
+    const cards = h => (h.match(/<a class="card" href="\/wa\/leavenworth\//g) || []).length;
+    ok('directory pages through large cities with a total count', /30 restaurants/.test(c1) && /rel="next"/.test(c1) && !/rel="prev"/.test(c1) && /rel="prev"/.test(c2) && cards(c1) > 0 && cards(c1) < 30 && cards(c3) > 0 && cards(c1) + cards(c2) + cards(c3) === 30, `${cards(c1)}+${cards(c2)}+${cards(c3)}`);
+    ok('a city with no menus is noindex and kept out of the sitemap', /content="noindex/.test(c1) && !(await anon.req('/sitemap.xml')).out.includes('/wa/leavenworth</loc>') && !(await anon.req('/sitemap.xml')).out.includes('/or/portland</loc>'));
+    ok('page 2 is noindex, follow with its own canonical', /content="noindex, follow"/.test(c2) && /rel="canonical" href="[^"]*leavenworth\?page=2/.test(c2), meta(c2, /rel="canonical" href="([^"]*)/));
+    ok('menu-less restaurant page is noindex', /content="noindex/.test((await anon.req('/wa/leavenworth/' + (await one(`SELECT slug FROM restaurants WHERE source_id='g3'`)).slug)).out));
+    const mj2 = (await Z.req('/api/admin/metrics')).out;
+    ok('metrics sitemap count still matches the real sitemap after the import, and counts dataset listings', mj2.sitemapUrls === ((await anon.req('/sitemap.xml')).out.match(/<loc>/g) || []).length && mj2.totals.from_dataset === 31, `${mj2.sitemapUrls} / ${mj2.totals.from_dataset}`);
+    ok('data sources page credits Overture and Foursquare, and is linked in the footer', /Overture/.test((await anon.req('/data-sources')).out) && /Apache License/.test((await anon.req('/data-sources')).out) && (await anon.req('/')).out.includes('href="/data-sources"'));
+    ok('data sources page has a Spanish footer label', (await anon.req('/?lang=es')).out.includes('Fuentes de datos')); anon.jar.zm_lang = 'en';
+    fs.unlinkSync(f);
+  }
+
   // --- housekeeping: age rows, then the cleanup the server runs every 6 hours (also at start)
   await db.query(`UPDATE menus SET created_at = now() - interval '9 days' WHERE status = 'draft'`);   // the autosaved one above keeps its recent saved_at and must survive
   await db.query(`UPDATE phone_codes SET created_at = created_at - interval '8 days'`);

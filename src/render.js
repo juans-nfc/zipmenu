@@ -60,7 +60,7 @@ ${body}
 <footer class="foot"><div class="foot-in">
   <div>${LOGO}<p>${t('Free menus for small, local restaurants. Uploaded by diners and owners — prices may change.')}</p></div>
   <nav><a href="/">${t('Directory')}</a><a href="/add">${t('Add a menu')}</a><a href="/owners">${t('For restaurant owners')}</a>
-    <a href="/terms">${t('Terms')}</a><a href="/privacy">${t('Privacy')}</a><a href="/content-policy">${t('Content policy')}</a><a href="/account">${t('Your data')}</a></nav>
+    <a href="/terms">${t('Terms')}</a><a href="/privacy">${t('Privacy')}</a><a href="/content-policy">${t('Content policy')}</a><a href="/data-sources">${t('Data sources')}</a><a href="/account">${t('Your data')}</a></nav>
 </div></footer>
 ${tabBar()}
 ${scripts.map(s => `<script src="${s}${s.includes('?') ? '' : '?v=' + V}" defer></script>`).join('')}
@@ -87,7 +87,7 @@ function browseBlock(title, links) {
   return `<nav class="browse" aria-label="${esc(title)}"><h2>${esc(title)}</h2><div class="chips">${links.map(l => `<a class="chip" href="${esc(l.href)}">${esc(l.label)}${l.n ? ` <small>${l.n}</small>` : ''}</a>`).join('')}</div></nav>`;
 }
 
-function directory({ rows, filters, cities, cuisines, heading, popular = [], searched = true, kind = 'home', stateName = '', cuisineName = '', robots = '', browse = {}, canonical = '' }) {
+function directory({ rows, total = rows.length, pageNo = 1, pages = 1, pageUrl = () => '#', filters, cities, cuisines, heading, popular = [], searched = true, kind = 'home', stateName = '', cuisineName = '', robots = '', browse = {}, canonical = '' }) {
   const f = filters;
   const stateOpts = Object.entries(STATES).map(([k, v]) => `<option value="${k}"${f.state === k ? ' selected' : ''}>${esc(v)}</option>`).join('');
   const cityOpts = cities.map(c => `<option value="${esc(c.state + '/' + c.city_slug)}"${f.city === c.city_slug && (!f.state || f.state === c.state) ? ' selected' : ''}>${esc(c.city)}, ${esc(c.state.toUpperCase())}</option>`).join('');
@@ -136,7 +136,7 @@ function directory({ rows, filters, cities, cuisines, heading, popular = [], sea
 </div></section>
 <section class="results" id="results">
   <div class="bar">
-    <p id="count" class="count">${!searched ? '' : rows.length ? `${rows.length}${rows.length === 200 ? '+' : ''} ${t(rows.length === 1 ? 'restaurant' : 'restaurants')}${filtered ? ' ' + t(rows.length === 1 ? 'matches' : 'match') : ''}` : ''}</p>
+    <p id="count" class="count">${!searched ? '' : rows.length ? `${total.toLocaleString('en-US')} ${t(total === 1 ? 'restaurant' : 'restaurants')}${filtered ? ' ' + t(total === 1 ? 'matches' : 'match') : ''}` : ''}</p>
     <div class="bar-act">
       <button type="button" class="chip" id="near">${t('Near me')}</button>
       <div class="seg" role="group" aria-label="${t('View')}"><button type="button" id="v-list" aria-pressed="true">${t('List')}</button><button type="button" id="v-map" aria-pressed="false">${t('Map')}</button></div>
@@ -146,7 +146,7 @@ function directory({ rows, filters, cities, cuisines, heading, popular = [], sea
     <div class="list" id="list">${!searched ? `<div class="start"><h2>${t('Search to find menus')}</h2>
       <p>${t('Type a dish or restaurant name, pick a state, city or cuisine, or tap Near me. Menus appear once you search.')}</p>
       ${popular.length ? `<p class="start-h">${t('Popular searches')}</p><div class="chips">${popular.map(c => `<a class="chip" href="/?cuisine=${encodeURIComponent(c)}#results">${esc(c[0].toUpperCase() + c.slice(1))}</a>`).join('')}</div>` : ''}</div>`
-      : rows.length ? rows.map(card).join('') :
+      : rows.length ? rows.map(card).join('') + (pages > 1 ? `<nav class="pager" aria-label="${t('Pages')}">${pageNo > 1 ? `<a class="chip" rel="prev" href="${esc(pageUrl(pageNo - 1))}">← ${t('Previous')}</a>` : '<span></span>'}<span class="muted">${t('Page {n} of {m}', { n: pageNo, m: pages })}</span>${pageNo < pages ? `<a class="chip" rel="next" href="${esc(pageUrl(pageNo + 1))}">${t('Next')} →</a>` : '<span></span>'}</nav>` : '') :
       `<div class="empty"><p>${t('No menus match that search.')}</p><p class="muted">${t('Try fewer words or another city, or add the menu yourself.')}</p><a class="btn" href="/add">${t('Be the first — add a menu')}</a></div>`}</div>
     <div class="mapwrap"><div id="map" role="region" aria-label="${t('Map of restaurants')}"></div>
       <button type="button" id="area" class="area"${searched ? ' hidden' : ''}>${t('Search this area')}</button>
@@ -668,7 +668,7 @@ function metricsPage({ totals: t, sitemapUrls, weeks, cities, invites: iv, recen
 
   <div class="stats">
     ${card(num(t.with_menu), 'restaurants with a menu')}
-    ${card(pct(t.claimed, t.listings), `owner-claimed (${num(t.claimed)})`)}
+    ${card(pct(t.claimed_with_menu, t.with_menu), `of menus owner-claimed (${num(t.claimed_with_menu)})`)}
     ${card(pct(t.fresh90, t.with_menu), 'menus updated in 90 days')}
   </div>
   <div class="stats">
@@ -679,7 +679,7 @@ function metricsPage({ totals: t, sitemapUrls, weeks, cities, invites: iv, recen
 
   <div class="panel"><h2>Quality of the data</h2>
     <table class="mt"><tbody>
-      <tr><td>Listings (visible)</td><td>${num(t.listings)}</td><td>${num(t.listings - t.with_menu)} without a menu yet</td></tr>
+      <tr><td>Listings (visible)</td><td>${num(t.listings)}</td><td>${num(t.listings - t.with_menu)} without a menu yet · ${num(t.from_dataset)} from the open dataset</td></tr>
       <tr><td>Menus by who added them</td><td>${num(t.owner_menus)} owner · ${num(t.diner_menus)} diner · ${num(t.web_menus)} from the web</td><td>${pct(t.owner_menus, t.with_menu)} owner-verified</td></tr>
       <tr><td>Freshness</td><td>${num(t.fresh30)} in 30 days · ${num(t.fresh90)} in 90 days</td><td>${num(t.stale365)} over a year old</td></tr>
       <tr><td>Complete listings</td><td>${pct(t.with_phone, t.with_menu)} have a phone · ${pct(t.with_address, t.with_menu)} an address</td><td>${pct(t.located, t.with_menu)} on the map</td></tr>
@@ -739,6 +739,12 @@ function legalPage(which) {
 <h2>Texts to restaurants</h2><p>When someone adds a menu for a restaurant that has no owner on ZipMenu yet, we may send one text to that restaurant's public business phone number with a link to claim the listing. We send at most one, and reply STOP to opt out, or contact us and we will never text that number again.</p>
 <h2>Your choices</h2><p>You can delete your number, reviews and claim requests at any time on the <a href="/account">Your data</a> page. Menus you uploaded stay online but are no longer linked to you. For anything else, email ${mail}.</p>
 <h2>Children</h2><p>ZipMenu is not directed to children under 13 and phone verification is for adults.</p>`],
+    data: ['Data sources', `
+<p class="muted">Last updated ${LEGAL_DATE}</p>
+<h2>Menus come from people, not from a dataset</h2><p>Every menu on ZipMenu is added by a diner, a restaurant owner or from the restaurant's own website. Prices and items can be out of date; use the "Report a problem" link on any page to tell us.</p>
+<h2>Where restaurant listings come from</h2><p>Many listings that have no menu yet (name, address, phone number, website, map location and a cuisine label) come from the open <a href="https://overturemaps.org" rel="noopener">Overture Maps Foundation</a> Places dataset. That dataset is published under the CDLA Permissive 2.0 and Apache 2.0 licenses, depending on the source of each record, and it includes data from Foursquare Open Source Places, which is copyright Foursquare Labs, Inc. and licensed under the <a href="https://www.apache.org/licenses/LICENSE-2.0" rel="noopener">Apache License, Version 2.0</a>. Other listings were added by diners, owners or from restaurants' own websites.</p>
+<h2>What we changed</h2><p>We changed the data: we kept restaurants and cafés, removed chains, closed places and low-confidence records, tidied names, phone numbers, websites and cuisine labels, and attached menus where people added them. These changes were made in December 2026 and are repeated whenever we refresh the listings. We are not affiliated with Overture Maps Foundation or Foursquare.</p>
+<h2>Is a listing wrong?</h2><p>A restaurant can ask for its listing to be corrected, claimed or removed with the "Report a problem" link on its page or by email to ${mail}. Phone numbers from a dataset are never used to approve a claim automatically.</p>`],
     content: ['Content Policy', `
 <p class="muted">Last updated ${LEGAL_DATE}</p>
 <h2>Menus</h2><ul><li>Upload real menus of real, locally owned restaurants. No national chains.</li><li>Check what the software read before you publish. Do not change items or prices to something the menu does not say.</li><li>Do not upload photos that show people, or anything that is not a menu.</li></ul>
@@ -747,7 +753,7 @@ function legalPage(which) {
 <h2>Restaurants</h2><p>If you represent a restaurant and want a listing corrected or removed, use "Report a problem" on its page or email ${mail}.</p>`]
   };
   const [title, html] = pages[which];
-  return page({ title: `${title} — ZipMenu`, canonical: which === 'content' ? '/content-policy' : '/' + which,
+  return page({ title: `${title} — ZipMenu`, canonical: which === 'content' ? '/content-policy' : which === 'data' ? '/data-sources' : '/' + which,
     body: `<section class="wrap narrow legal">${curLang() === 'es' ? `<p class="panel warn">${t('The legal pages are only available in English for now.')}</p>` : ''}<h1>${title}</h1>${html}</section>` });
 }
 const LEGAL_DATE = 'December 20, 2026';

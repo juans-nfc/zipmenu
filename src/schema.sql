@@ -181,3 +181,10 @@ CREATE TABLE IF NOT EXISTS claim_invites (
 );
 CREATE INDEX IF NOT EXISTS claim_invites_phone_idx ON claim_invites (phone);
 CREATE INDEX IF NOT EXISTS claim_invites_created_idx ON claim_invites (created_at);
+
+-- v0.11: listings loaded from an open places dataset (Overture Maps). They start without a menu.
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS data_source TEXT;            -- e.g. overture (null = added by a person)
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS source_id TEXT;              -- the dataset's own id, so a re-run never doubles a place
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS source_confidence REAL;      -- 0..1 "this place exists" score from the dataset
+CREATE UNIQUE INDEX IF NOT EXISTS restaurants_source_idx ON restaurants (data_source, source_id) WHERE source_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS restaurants_menu_city_idx ON restaurants (state, city_slug) WHERE current_menu_id IS NOT NULL;

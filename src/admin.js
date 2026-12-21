@@ -58,6 +58,8 @@ async function loadMetrics() {
     SELECT count(*) FILTER (WHERE NOT r.is_hidden) listings,
            count(*) FILTER (WHERE NOT r.is_hidden AND r.current_menu_id IS NOT NULL) with_menu,
            count(*) FILTER (WHERE NOT r.is_hidden AND r.claimed) claimed,
+           count(*) FILTER (WHERE NOT r.is_hidden AND r.claimed AND r.current_menu_id IS NOT NULL) claimed_with_menu,
+           count(*) FILTER (WHERE NOT r.is_hidden AND r.data_source IS NOT NULL) from_dataset,
            count(DISTINCT r.owner_phone_id) FILTER (WHERE NOT r.is_hidden AND r.claimed) owners,
            count(*) FILTER (WHERE NOT r.is_hidden AND m.source = 'owner') owner_menus,
            count(*) FILTER (WHERE NOT r.is_hidden AND m.source = 'diner') diner_menus,
@@ -69,14 +71,12 @@ async function loadMetrics() {
            count(*) FILTER (WHERE NOT r.is_hidden AND r.current_menu_id IS NOT NULL AND COALESCE(r.address, '') <> '') with_address,
            count(*) FILTER (WHERE NOT r.is_hidden AND r.current_menu_id IS NOT NULL AND r.lat IS NOT NULL) located,
            count(DISTINCT (r.state, r.city_slug)) FILTER (WHERE NOT r.is_hidden AND r.current_menu_id IS NOT NULL) cities,
-           count(DISTINCT r.state) FILTER (WHERE NOT r.is_hidden AND r.current_menu_id IS NOT NULL) states,
-           count(DISTINCT (r.state, r.city_slug)) FILTER (WHERE NOT r.is_hidden) map_cities,
-           count(DISTINCT r.state) FILTER (WHERE NOT r.is_hidden) map_states
+           count(DISTINCT r.state) FILTER (WHERE NOT r.is_hidden AND r.current_menu_id IS NOT NULL) states
     FROM restaurants r LEFT JOIN menus m ON m.id = r.current_menu_id`);
   const x = await one(`SELECT (SELECT count(*) FROM menus WHERE status IN ('published','replaced')) menu_versions,
                               (SELECT count(*) FROM reviews WHERE NOT hidden) reviews,
                               (SELECT count(DISTINCT uploader_phone_id) FROM menus WHERE status IN ('published','replaced') AND uploader_phone_id IS NOT NULL) contributors,
-                              (SELECT count(*) FROM (SELECT 1 FROM restaurants WHERE NOT is_hidden AND cuisine <> '' GROUP BY state, city_slug, lower(cuisine) HAVING count(*) >= 2) z) cuisine_pages`);
+                              (SELECT count(*) FROM (SELECT 1 FROM restaurants WHERE NOT is_hidden AND current_menu_id IS NOT NULL AND cuisine <> '' GROUP BY state, city_slug, lower(cuisine) HAVING count(*) >= 2) z) cuisine_pages`);
   const weeks = (await q(`
     SELECT to_char(w, 'Mon DD') label,
       (SELECT count(*) FROM restaurants r WHERE NOT r.is_hidden AND r.created_at >= w AND r.created_at < w + interval '7 days') added,
@@ -95,9 +95,9 @@ async function loadMetrics() {
                                   (r.claimed AND r.claimed_at >= i.created_at) claimed
                            FROM claim_invites i JOIN restaurants r ON r.id = i.restaurant_id ORDER BY i.created_at DESC LIMIT 20`)).rows;
   const n = v => +v || 0;
-  // same rules as /sitemap.xml: state and city pages exist for every visible listing, restaurant pages only with a menu
-  const sitemapUrls = 2 + n(t.map_states) + n(t.map_cities) + n(x.cuisine_pages) + n(t.with_menu);
-  return { totals: Object.fromEntries(Object.entries({ ...t, ...x }).filter(([k]) => !k.startsWith('map_')).map(([k, v]) => [k, n(v)])), sitemapUrls, weeks, cities, invites: Object.fromEntries(Object.entries(inv).map(([k, v]) => [k, n(v)])), recent };
+  // same rules as /sitemap.xml: restaurant, city, state and cuisine pages are listed only where a menu exists
+  const sitemapUrls = 2 + n(t.states) + n(t.cities) + n(x.cuisine_pages) + n(t.with_menu);
+  return { totals: Object.fromEntries(Object.entries({ ...t, ...x }).map(([k, v]) => [k, n(v)])), sitemapUrls, weeks, cities, invites: Object.fromEntries(Object.entries(inv).map(([k, v]) => [k, n(v)])), recent };
 }
 
 router.get('/admin/metrics', wrap(async (req, res) => {

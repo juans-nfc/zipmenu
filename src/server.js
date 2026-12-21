@@ -71,7 +71,7 @@ function readFilters(src, fixed = {}) {
 }
 
 // One search used by the list, the map and the map API. bbox = [west, south, east, north]
-async function search(f, bbox, limit = 60) {
+async function search(f, bbox, limit = 60, offset = 0) {
   const like = '%' + f.q.replace(/[%_\\]/g, '\\$&') + '%';
   const b = bbox || [null, null, null, null];
   const { rows } = await q(
@@ -86,10 +86,22 @@ async function search(f, bbox, limit = 60) {
        AND ($4 = '' OR r.city_slug = $4)
        AND ($5 = '' OR lower(r.cuisine) = $5)
        AND ($6::float8 IS NULL OR (r.lng BETWEEN $6 AND $8 AND r.lat BETWEEN $7 AND $9))
-     ORDER BY (lower(r.name) LIKE lower($11) || '%') DESC, (m.id IS NOT NULL) DESC, m.published_at DESC NULLS LAST, r.name LIMIT $10`,
-    [f.q, like, f.state, f.city, f.cuisine, b[0], b[1], b[2], b[3], limit, f.q.replace(/[%_\\]/g, '\\$&')]);
+     ORDER BY (lower(r.name) LIKE lower($11) || '%') DESC, (m.id IS NOT NULL) DESC, m.published_at DESC NULLS LAST, r.name, r.id LIMIT $10 OFFSET $12`,
+    [f.q, like, f.state, f.city, f.cuisine, b[0], b[1], b[2], b[3], limit, f.q.replace(/[%_\\]/g, '\\$&'), offset]);
   return rows;
 }
+
+// How many match (all, and with a menu): drives paging and which landing pages are worth indexing
+async function searchCounts(f) {
+  const like = '%' + f.q.replace(/[%_\\]/g, '\\$&') + '%';
+  const r = (await q(
+    `SELECT count(*)::int total, count(r.current_menu_id)::int with_menu FROM restaurants r
+     WHERE NOT r.is_hidden AND ($1 = '' OR r.name ILIKE $2 OR r.cuisine ILIKE $2 OR r.city ILIKE $2 OR r.menu_text ILIKE $2)
+       AND ($3 = '' OR r.state = $3) AND ($4 = '' OR r.city_slug = $4) AND ($5 = '' OR lower(r.cuisine) = $5)`,
+    [f.q, like, f.state, f.city, f.cuisine])).rows[0];
+  return r;
+}
+const PAGE_SIZE = Math.min(200, Math.max(12, +process.env.PAGE_SIZE || 48));
 
 const toPoint = r => ({ id: r.id, name: r.name, cuisine: r.cuisine || '', city: r.city, state: r.state, url: restaurantUrl(r),
   claimed: r.claimed, updated: r.published_at, hasMenu: !!r.published_at, lat: r.lat, lng: r.lng,
@@ -99,37 +111,43 @@ async function renderDirectory(req, res, fixed = {}) {
   const f = readFilters(fixed.cuisine ? { ...req.query, cuisine: fixed.cuisine } : req.query, fixed);
   // Nothing is listed until someone searches (text, state, city or cuisine; a city page counts as a city search)
   const searched = !!(f.q || f.state || f.city || f.cuisine);
-  const rows = searched ? await search(f, null, 200) : [];
+  const counts = searched ? await searchCounts(f) : { total: 0, with_menu: 0 };
+  const pages = Math.max(1, Math.ceil(counts.total / PAGE_SIZE));
+  const page = Math.min(pages, Math.max(1, Math.floor(+req.query.page) || 1));
+  const rows = searched ? await search(f, null, PAGE_SIZE, (page - 1) * PAGE_SIZE) : [];
   const kind = fixed.cuisine ? 'cuisine' : fixed.cityName ? 'city' : fixed.stateName ? 'state' : 'home';
   // Only the clean landing pages go in Google. Search results (?q=, ?cuisine=…) are for people: noindex, but let links be followed.
-  const clean = Object.keys(req.query).every(k => k === 'lang');
-  const indexable = clean && (kind === 'home' || (kind === 'cuisine' ? rows.length >= 2 : rows.length >= 1));
+  // Listings without a menu are thin pages, so a landing page is only indexed once it has menus to show (cuisine pages: 2+), and only its first page.
+  const clean = Object.keys(req.query).every(k => k === 'lang' || k === 'page');
+  const indexable = clean && page === 1 && (kind === 'home' || (kind === 'cuisine' ? counts.with_menu >= 2 : counts.with_menu >= 1));
   const heading = fixed.cityName ? `${fixed.cityName}, ${fixed.state.toUpperCase()}` : '';
-  const canonical = kind === 'cuisine' ? `/${f.state}/${f.city}/cuisine/${encodeURIComponent(f.cuisine)}` : kind === 'city' ? `/${f.state}/${f.city}` : kind === 'state' ? `/${f.state}` : '/';
+  const baseCanonical = kind === 'cuisine' ? `/${f.state}/${f.city}/cuisine/${encodeURIComponent(f.cuisine)}` : kind === 'city' ? `/${f.state}/${f.city}` : kind === 'state' ? `/${f.state}` : '/';
+  const canonical = baseCanonical + (page > 1 ? (baseCanonical.includes('?') ? '&' : '?') + 'page=' + page : '');
+  const pageUrl = n => { const p = new URLSearchParams(Object.entries(req.query).filter(([k]) => k !== 'page' && typeof req.query[k] === 'string')); if (n > 1) p.set('page', n); const qs = p.toString(); return (fixed.state ? req.path : '/') + (qs ? '?' + qs : '') + '#results'; };
   const popular = searched ? [] : (await q(`SELECT lower(cuisine) c FROM restaurants WHERE cuisine <> '' AND NOT is_hidden GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 8`)).rows.map(r => r.c);
   const cities = (await q(
-    `SELECT DISTINCT city, city_slug, state FROM restaurants WHERE NOT is_hidden
-     AND ($1 = '' OR state = $1) ORDER BY city LIMIT 300`, [f.state])).rows;
+    `SELECT state, city_slug, min(city) city FROM restaurants WHERE NOT is_hidden AND ($1 = '' OR state = $1)
+     GROUP BY 1, 2 ORDER BY count(*) DESC, 3 LIMIT 400`, [f.state])).rows.sort((a, b) => a.city.localeCompare(b.city));
   const cuisines = (await q(
     `SELECT DISTINCT lower(cuisine) c FROM restaurants WHERE cuisine <> '' AND NOT is_hidden ORDER BY 1 LIMIT 100`)).rows.map(r => r.c);
   // Plain links so Google can walk from the home page to every city, and from a city to its cuisines
   const blocks = [];
   const cap = c => c[0].toUpperCase() + c.slice(1);
   if (kind === 'home' && !searched) {
-    const st = (await q(`SELECT state, count(*)::int n FROM restaurants WHERE NOT is_hidden GROUP BY 1 ORDER BY n DESC, 1 LIMIT 60`)).rows;
-    const ci = (await q(`SELECT state, city_slug, min(city) city, count(*)::int n FROM restaurants WHERE NOT is_hidden GROUP BY 1, 2 ORDER BY n DESC, 3 LIMIT 40`)).rows;
-    if (st.length > 1) blocks.push({ title: i18n.tt('Browse by state'), links: st.map(x => ({ href: '/' + x.state, label: STATES[x.state] || x.state.toUpperCase(), n: x.n })) });
+    const st = (await q(`SELECT state, count(*)::int n FROM restaurants WHERE NOT is_hidden AND current_menu_id IS NOT NULL GROUP BY 1 ORDER BY n DESC, 1 LIMIT 60`)).rows;
+    const ci = (await q(`SELECT state, city_slug, min(city) city, count(*)::int n FROM restaurants WHERE NOT is_hidden AND current_menu_id IS NOT NULL GROUP BY 1, 2 ORDER BY n DESC, 3 LIMIT 40`)).rows;
+    if (st.length) blocks.push({ title: i18n.tt('Browse by state'), links: st.map(x => ({ href: '/' + x.state, label: STATES[x.state] || x.state.toUpperCase(), n: x.n })) });
     if (ci.length) blocks.push({ title: i18n.tt('Browse by city'), links: ci.map(x => ({ href: `/${x.state}/${x.city_slug}`, label: `${x.city}, ${x.state.toUpperCase()}`, n: x.n })) });
   } else if (kind === 'state') {
-    const ci = (await q(`SELECT city_slug, min(city) city, count(*)::int n FROM restaurants WHERE NOT is_hidden AND state = $1 GROUP BY 1 ORDER BY n DESC, 2 LIMIT 200`, [f.state])).rows;
+    const ci = (await q(`SELECT city_slug, min(city) city, count(*)::int n FROM restaurants WHERE NOT is_hidden AND current_menu_id IS NOT NULL AND state = $1 GROUP BY 1 ORDER BY n DESC, 2 LIMIT 200`, [f.state])).rows;
     blocks.push({ title: i18n.tt('Cities in {place}', { place: fixed.stateName }), links: ci.map(x => ({ href: `/${f.state}/${x.city_slug}`, label: x.city, n: x.n })) });
   } else if (kind === 'city') {
-    const cu = (await q(`SELECT lower(cuisine) c, count(*)::int n FROM restaurants WHERE NOT is_hidden AND cuisine <> '' AND state = $1 AND city_slug = $2 GROUP BY 1 ORDER BY n DESC, 1 LIMIT 20`, [f.state, f.city])).rows;
+    const cu = (await q(`SELECT lower(cuisine) c, count(*)::int n FROM restaurants WHERE NOT is_hidden AND current_menu_id IS NOT NULL AND cuisine <> '' AND state = $1 AND city_slug = $2 GROUP BY 1 ORDER BY n DESC, 1 LIMIT 20`, [f.state, f.city])).rows;
     if (cu.length) blocks.push({ title: i18n.tt('Cuisines in {place}', { place: heading }), links: cu.map(x => ({ href: `/${f.state}/${f.city}/cuisine/${encodeURIComponent(x.c)}`, label: cap(x.c), n: x.n })) });
   } else if (kind === 'cuisine') {
     blocks.push({ title: i18n.tt('More in {place}', { place: heading }), links: [{ href: `/${f.state}/${f.city}`, label: i18n.tt('All restaurants in {place}', { place: heading }) }] });
   }
-  res.type('html').send(R.directory({ rows: rows.map(toPoint), filters: f, cities, cuisines, heading, popular, searched,
+  res.type('html').send(R.directory({ rows: rows.map(toPoint), total: counts.total, pageNo: page, pages, pageUrl, filters: f, cities, cuisines, heading, popular, searched,
     kind, stateName: fixed.stateName || STATES[f.state] || '', cuisineName: fixed.cuisine || '', canonical,
     robots: indexable ? '' : 'noindex, follow', browse: { blocks } }));
 }
@@ -155,11 +173,11 @@ app.get('/robots.txt', (req, res) => res.type('text/plain').send(
 app.get('/sitemap.xml', wrap(async (req, res) => {
   const x = v => String(v).replace(/[<>&'"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
   const day = d => new Date(d).toISOString().slice(0, 10);
-  // Only pages worth showing in Google: restaurants that have a menu, and the state / city / cuisine pages built from them
+  // Only pages worth showing in Google: restaurants that have a menu, and the state / city / cuisine pages built from them (listings without a menu never count)
   const rows = (await q(`SELECT state, city_slug, slug, updated_at FROM restaurants WHERE NOT is_hidden AND current_menu_id IS NOT NULL ORDER BY updated_at DESC LIMIT 40000`)).rows;
-  const cities = (await q(`SELECT state, city_slug, max(updated_at) d FROM restaurants WHERE NOT is_hidden GROUP BY 1, 2 LIMIT 5000`)).rows;
-  const states = (await q(`SELECT state, max(updated_at) d FROM restaurants WHERE NOT is_hidden GROUP BY 1`)).rows;
-  const cuisines = (await q(`SELECT state, city_slug, lower(cuisine) c, max(updated_at) d FROM restaurants WHERE NOT is_hidden AND cuisine <> '' GROUP BY 1, 2, 3 HAVING count(*) >= 2 LIMIT 5000`)).rows;
+  const cities = (await q(`SELECT state, city_slug, max(updated_at) d FROM restaurants WHERE NOT is_hidden AND current_menu_id IS NOT NULL GROUP BY 1, 2 LIMIT 5000`)).rows;
+  const states = (await q(`SELECT state, max(updated_at) d FROM restaurants WHERE NOT is_hidden AND current_menu_id IS NOT NULL GROUP BY 1`)).rows;
+  const cuisines = (await q(`SELECT state, city_slug, lower(cuisine) c, max(updated_at) d FROM restaurants WHERE NOT is_hidden AND current_menu_id IS NOT NULL AND cuisine <> '' GROUP BY 1, 2, 3 HAVING count(*) >= 2 LIMIT 5000`)).rows;
   const url = (loc, mod, alt) => `<url><loc>${x(SITE + loc)}</loc>${mod ? `<lastmod>${day(mod)}</lastmod>` : ''}${alt ? `<xhtml:link rel="alternate" hreflang="en" href="${x(SITE + loc)}"/><xhtml:link rel="alternate" hreflang="es" href="${x(SITE + loc + '?lang=es')}"/>` : ''}</url>`;
   res.set('Cache-Control', 'public, max-age=3600').type('application/xml').send(
     `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n` +
@@ -174,6 +192,7 @@ app.get('/sitemap.xml', wrap(async (req, res) => {
 app.get('/terms', (req, res) => res.type('html').send(R.legalPage('terms')));
 app.get('/privacy', (req, res) => res.type('html').send(R.legalPage('privacy')));
 app.get('/content-policy', (req, res) => res.type('html').send(R.legalPage('content')));
+app.get('/data-sources', (req, res) => res.type('html').send(R.legalPage('data')));
 
 // ---------- Add a menu ----------
 app.get('/add', wrap(async (req, res) => {

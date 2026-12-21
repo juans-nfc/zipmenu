@@ -17,6 +17,7 @@ const { collectMenu } = require('./web');
 const { publishDraft } = require('./publish');
 const { STATES, slugify, restaurantUrl } = require('./util');
 const { sanitizeRestaurant } = require('./menu');
+const { parseCsv } = require('./csv');
 
 // Make sure the restaurant is listed (map + directory) even when we have no menu for it yet
 async function ensureListing(row, state) {
@@ -26,21 +27,6 @@ async function ensureListing(row, state) {
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, CASE WHEN $8 <> '' THEN 'import' END, CASE WHEN $8 <> '' THEN now() END) ON CONFLICT (state, city_slug, slug) DO UPDATE SET updated_at = restaurants.updated_at RETURNING *`,
     [...key, i.name, i.city, i.address, i.zip, i.phone, i.website, i.cuisine])).rows[0];
   return r;
-}
-
-function parseCsv(text) {
-  const rows = []; let row = [], cell = '', inQ = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (inQ) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') inQ = false; else cell += c; }
-    else if (c === '"') inQ = true;
-    else if (c === ',') { row.push(cell); cell = ''; }
-    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); cell = ''; if (row.some(v => v.trim())) rows.push(row); row = []; }
-    else cell += c;
-  }
-  row.push(cell); if (row.some(v => v.trim())) rows.push(row);
-  const head = rows.shift().map(h => h.trim().toLowerCase());
-  return rows.map(r => Object.fromEntries(head.map((h, i) => [h, (r[i] || '').trim()])));
 }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
