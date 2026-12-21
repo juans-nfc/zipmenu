@@ -80,6 +80,9 @@ function links(html, base) {
   return out;
 }
 
+// A menu photographed page by page can run to a dozen images
+const MAX_IMPORT_IMAGES = +process.env.MAX_IMPORT_IMAGES || 12;
+
 function images(html, base) {
   const named = [], other = [];
   for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
@@ -169,7 +172,7 @@ async function collectMenu(website, menuUrl) {
       const imgs = images(html, page.url);
       const pool = [...imgs.named, ...(MENUISH.test(page.url) ? imgs.other : [])];
       for (const src of pool) {
-        if (out.images.length >= 6) break;
+        if (out.images.length >= MAX_IMPORT_IMAGES) break;
         if (seen.has(src)) continue; seen.add(src);
         try {
           const p = await get(src);
