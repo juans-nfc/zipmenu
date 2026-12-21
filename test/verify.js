@@ -416,6 +416,47 @@ function lastCode(phone) {
   await db.query(`INSERT INTO restaurants (state, city_slug, slug, name, city) VALUES ('wa','east-wenatchee','la-fonda-oaxaquena','La Fonda Oaxaqueña','East Wenatchee')`);
   ok('search ignores accents (oaxaquena finds Oaxaqueña, and the reverse)', (await anon.req('/?q=oaxaquena')).out.includes('La Fonda Oaxaque') && (await anon.req('/?q=' + encodeURIComponent('oaxaqueña'))).out.includes('La Fonda Oaxaque') && (await anon.req('/owners?q=fonda+oaxaquena')).out.includes('La Fonda Oaxaque'));
 
+  // --- v0.11.4: bulk menus from restaurants' own websites
+  {
+    const http = require('http'), { execFile } = require('child_process');
+    const price = n => Array.from({ length: n }, (_, i) => `<li>Item ${i + 1} $${(i + 4).toFixed(2)}</li>`).join('');
+    const srv = http.createServer((req, res) => {
+      const pages = {
+        '/good/': '<html><body><h1>Fogata Taqueria</h1><a href="/good/menu">Our Menu</a></body></html>',
+        '/good/menu': `<html><body><h1>Fogata Taqueria menu</h1><ul>${price(8)}</ul><p>${'Fresh tortillas every day. '.repeat(30)}</p></body></html>`,
+        '/empty/': '<html><body><h1>Empty Site Cafe</h1><p>Come visit us.</p></body></html>'
+      };
+      const body = pages[req.url.split('?')[0]];
+      res.writeHead(body ? 200 : 404, { 'Content-Type': 'text/html' }); res.end(body || 'no');
+    });
+    await new Promise(r => srv.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${srv.address().port}`;
+    const ins = (name, website, extra = '') => db.query(`INSERT INTO restaurants (state, city_slug, slug, name, city, phone, website, phone_source ${extra ? ',' + extra.split('=')[0] : ''}) VALUES ('wa','bulkville',$1,$2,'Bulkville','(509) 555-0911',$3,'dataset' ${extra ? ',' + extra.split('=')[1] : ''}) RETURNING id, slug`, [name.toLowerCase().replace(/\W+/g, '-'), name, website]).then(r => r.rows[0]);
+    const good = await ins('Fogata Taqueria', base + '/good/'), wrong = await ins('Totally Different Diner', base + '/good/'), empty = await ins('Empty Site Cafe', base + '/empty/');
+    const social = await ins('Social Only Grill', 'facebook.com/socialonly'), claimedR = await ins('Claimed Place', base + '/good/', 'claimed=true');
+    const env = { ...process.env, MOCK_EXTRACT: '1', ALLOW_PRIVATE_FETCH: '1' };
+    const run = args => new Promise((resolve, reject) => execFile('node', ['src/bulk-menus.js', ...args], { encoding: 'utf8', env }, (e, so, se) => e ? reject(new Error(se || e.message)) : resolve(so)));   // async: the fixture server lives in this process
+    const w = await run(['--dry-run', '--state', 'wa', '--city', 'bulkville']);
+    ok('bulk dry run counts the waiting restaurants (not claimed ones) and changes nothing', /4 restaurant\(s\)/.test(w) && !(await one(`SELECT current_menu_id FROM restaurants WHERE id=$1`, [good.id])).current_menu_id, w.split('\n')[0]);
+    const out = await run(['--publish', '--limit', '10', '--min-items', '5', '--pause', '0', '--state', 'wa', '--city', 'bulkville']);
+    const st = async id => (await one(`SELECT menu_fetch_status s, current_menu_id m, phone, phone_source FROM restaurants WHERE id=$1`, [id]));
+    const sg = await st(good.id);
+    ok('a restaurant whose site has a menu gets it published, labelled as from its website, with its own details unchanged', sg.s === 'published' && sg.m && sg.phone === '(509) 555-0911' && sg.phone_source === 'dataset'
+      && (await anon.req(`/wa/bulkville/${good.slug}`)).out.includes('Menu from the restaurant’s website'), out.split('\n').slice(-4).join(' | '));
+    ok('a site that is not about this restaurant is not used', (await st(wrong.id)).s === 'mismatch' && !(await st(wrong.id)).m);
+    ok('a site with no menu, and a social-media address, are marked and skipped', (await st(empty.id)).s === 'none' && (await st(social.id)).s === 'none' && !(await st(empty.id)).m);
+    ok('claimed restaurants are never touched', !(await one(`SELECT menu_fetch_at FROM restaurants WHERE id=$1`, [claimedR.id])).menu_fetch_at);
+    const again = await run(['--limit', '10', '--pause', '0', '--state', 'wa', '--city', 'bulkville']);
+    ok('a second run does not retry what it already tried', /0 restaurant\(s\)/.test(again) || /nothing tried|trying 0/.test(again), again.split('\n')[0]);
+    ok('the daily limit stops a run', /Daily limit reached/.test(await run(['--daily', '1', '--pause', '0'])));
+    const batch = (out.match(/--revert (\S+)/) || [])[1];
+    const rv = await run(['--revert', batch]);
+    ok('a whole run can be taken back', /Took back 1 menu/.test(rv) && !(await st(good.id)).m, rv.trim());
+    const { isPrivateIp } = require(process.env.WEB_JS || '../src/web');
+    ok('private network addresses are refused', isPrivateIp('192.168.1.5') && isPrivateIp('10.0.0.1') && isPrivateIp('127.0.0.1') && isPrivateIp('169.254.169.254') && !isPrivateIp('93.184.216.34'));
+    srv.close();
+  }
+
   // --- housekeeping: age rows, then the cleanup the server runs every 6 hours (also at start)
   await db.query(`UPDATE menus SET created_at = now() - interval '9 days' WHERE status = 'draft'`);   // the autosaved one above keeps its recent saved_at and must survive
   await db.query(`UPDATE phone_codes SET created_at = created_at - interval '8 days'`);

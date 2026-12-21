@@ -75,6 +75,8 @@ async function loadMetrics() {
     FROM restaurants r LEFT JOIN menus m ON m.id = r.current_menu_id`);
   const x = await one(`SELECT (SELECT count(*) FROM menus WHERE status IN ('published','replaced')) menu_versions,
                               (SELECT count(*) FROM reviews WHERE NOT hidden) reviews,
+                              (SELECT count(*) FROM restaurants WHERE NOT is_hidden AND NOT claimed AND current_menu_id IS NULL AND website <> '' AND menu_fetch_at IS NULL) web_waiting,
+                              (SELECT count(*) FROM restaurants WHERE NOT is_hidden AND menu_fetch_status IN ('none','thin','mismatch','error') AND current_menu_id IS NULL) web_failed,
                               (SELECT count(DISTINCT uploader_phone_id) FROM menus WHERE status IN ('published','replaced') AND uploader_phone_id IS NOT NULL) contributors,
                               (SELECT count(*) FROM (SELECT 1 FROM restaurants WHERE NOT is_hidden AND current_menu_id IS NOT NULL AND cuisine <> '' GROUP BY state, city_slug, lower(cuisine) HAVING count(*) >= 2) z) cuisine_pages`);
   const weeks = (await q(`

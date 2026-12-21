@@ -11,8 +11,34 @@ async function get(url) {
   catch (e) { throw new Error(`can't connect to ${new URL(url).host} (${e.cause?.code || e.cause?.message || e.message})`); }
   return read(res, url);
 }
-function rawFetch(url) {
-  return fetch(url, { headers: { 'User-Agent': UA, Accept: 'text/html,application/pdf,image/*;q=0.9,*/*;q=0.5' }, redirect: 'follow', signal: AbortSignal.timeout(20000) });
+// Never let a restaurant's website address point this server at its own network: addresses come from public datasets,
+// so every hop (including redirects) must resolve to a public IP. Tests set ALLOW_PRIVATE_FETCH=1 to read a local fixture server.
+const net = require('net'), dns = require('dns').promises;
+function isPrivateIp(ip) {
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split('.').map(Number);
+    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+  }
+  const l = ip.toLowerCase();
+  return l === '::1' || l === '::' || l.startsWith('fc') || l.startsWith('fd') || l.startsWith('fe80') || (l.startsWith('::ffff:') && isPrivateIp(l.slice(7)));
+}
+async function assertPublic(url) {
+  if (process.env.ALLOW_PRIVATE_FETCH === '1') return;
+  const u = new URL(url);
+  if (!/^https?:$/.test(u.protocol)) throw new Error('only http and https links are read');
+  const host = u.hostname.replace(/^\[|\]$/g, '');
+  const addrs = net.isIP(host) ? [{ address: host }] : await dns.lookup(host, { all: true });
+  if (!addrs.length || addrs.some(a => isPrivateIp(a.address))) throw new Error('refusing to read a private address: ' + host);
+}
+async function rawFetch(url) {
+  for (let hop = 0; hop < 6; hop++) {
+    await assertPublic(url);
+    const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'text/html,application/pdf,image/*;q=0.9,*/*;q=0.5' }, redirect: 'manual', signal: AbortSignal.timeout(20000) });
+    const loc = res.headers.get('location');
+    if (res.status >= 300 && res.status < 400 && loc) { url = new URL(loc, url).href; continue; }
+    return res;
+  }
+  throw new Error('too many redirects');
 }
 async function read(res, url) {
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
@@ -186,4 +212,4 @@ async function collectMenu(website, menuUrl) {
   return out;
 }
 
-module.exports = { collectMenu, htmlToText, _robots: { parseRobots, ruleRe } };
+module.exports = { collectMenu, htmlToText, isPrivateIp, _robots: { parseRobots, ruleRe } };

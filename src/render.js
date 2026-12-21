@@ -680,6 +680,7 @@ function metricsPage({ totals: t, sitemapUrls, weeks, cities, invites: iv, recen
 
   <div class="panel"><h2>Quality of the data</h2>
     <table class="mt"><tbody>
+      <tr><td>Menus read from websites</td><td>${num(t.web_menus)}</td><td>${num(t.web_waiting)} waiting to be tried · ${num(t.web_failed)} tried with no usable menu</td></tr>
       <tr><td>Listings (visible)</td><td>${num(t.listings)}</td><td>${num(t.listings - t.with_menu)} without a menu yet · ${num(t.from_dataset)} from the open dataset</td></tr>
       <tr><td>Menus by who added them</td><td>${num(t.owner_menus)} owner · ${num(t.diner_menus)} diner · ${num(t.web_menus)} from the web</td><td>${pct(t.owner_menus, t.with_menu)} owner-verified</td></tr>
       <tr><td>Freshness</td><td>${num(t.fresh30)} in 30 days · ${num(t.fresh90)} in 90 days</td><td>${num(t.stale365)} over a year old</td></tr>

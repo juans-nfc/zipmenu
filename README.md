@@ -233,6 +233,19 @@ Search and indexing with many menu-less listings: the directory pages 48 at a ti
 
 Cleaning out places that have closed (v0.11.3): any verified phone can tap "Mark permanently closed" on an unclaimed listing. Each phone counts once. `CLOSED_REPORTS_TO_HIDE` (default 2) different phones hide an unclaimed listing that has no menu; claimed listings and listings with a menu are never hidden automatically and show up as `gone` reports in /admin instead. Restoring a hidden listing in /admin clears its flags. Listings that came from the dataset also say "This listing comes from open data and may be out of date." Importer option `--require-contact` skips places with neither a phone number nor a website, which are the likeliest to be long gone (add `--min-confidence 0.7` for a stricter cut; use `--dry-run` to see how many each setting removes).
 
+## Menus from restaurants' own websites, in bulk (v0.12)
+
+`src/bulk-menus.js` visits the website of each unclaimed listing that has no menu, finds the menu page or PDF (robots.txt respected), has the AI read it, and publishes it as "Menu from the restaurant's website" with a link back to where it came from. The listing's name, address and phone are never changed.
+
+    docker compose exec app node src/bulk-menus.js --dry-run                          # how many are waiting
+    docker compose exec app node src/bulk-menus.js --limit 25 --publish               # first batch: open the printed links and look
+    docker compose exec app node src/bulk-menus.js --limit 100 --publish --state wa --city wenatchee
+    docker compose exec app node src/bulk-menus.js --revert 20261221T1740             # take a whole run back (the run id is printed)
+
+Only menus that pass checks are published: at least `--min-items` items (6), at least half priced, and the page has to mention the restaurant's name (a wrong website in the dataset never gives a restaurant someone else's menu). Everything else is recorded with a reason (`none`, `thin`, `mismatch`, `error`) and not retried for 90 days. `--daily` / `BULK_MENU_DAILY` (default 150) caps AI reads per 24 hours, which is also your cost ceiling. Without `--publish` it only saves drafts to review at the printed `/review/...` links. Run a long batch in the background with `docker compose exec -d app sh -c 'node src/bulk-menus.js --publish --limit 150 > /tmp/bulk.log 2>&1'` and read `/tmp/bulk.log` in the container.
+
+Website fetching refuses private network addresses (including after redirects), so a bad address in the data cannot point the server at your own network. `/admin/metrics` shows menus read from websites, how many are waiting, and how many had no usable menu.
+
 ## Next
 
 Polish and features from the launch-readiness review that are still open: structured hours and "Open now", jump-to-section bar and print layout, stale-menu notice, share-preview image, directory pagination and fuzzy search, owner rename/move, multiple managers, version history, view counts, embeddable menu, specials, print-ready menus, bulk seeding with a chain filter.

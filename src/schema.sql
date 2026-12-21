@@ -190,3 +190,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS restaurants_source_idx ON restaurants (data_so
 CREATE INDEX IF NOT EXISTS restaurants_menu_city_idx ON restaurants (state, city_slug) WHERE current_menu_id IS NOT NULL;
 ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS hidden_reason TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS reports_gone_once ON reports (restaurant_id, phone_id) WHERE kind = 'gone' AND phone_id IS NOT NULL;
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS menu_fetch_at TIMESTAMPTZ;      -- when the bulk job last tried this restaurant's website
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS menu_fetch_status TEXT;           -- published | draft | none | mismatch | thin | error
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS menu_fetch_note TEXT;
+ALTER TABLE menus ADD COLUMN IF NOT EXISTS batch TEXT;                              -- which bulk run created it (for --revert)
+CREATE INDEX IF NOT EXISTS restaurants_fetch_idx ON restaurants (menu_fetch_at) WHERE current_menu_id IS NULL AND website <> '';
