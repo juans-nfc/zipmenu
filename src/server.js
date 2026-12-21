@@ -95,18 +95,42 @@ const toPoint = r => ({ id: r.id, name: r.name, cuisine: r.cuisine || '', city: 
   rating: r.avg_rating ? +r.avg_rating : null, reviews: +r.review_count || 0 });
 
 async function renderDirectory(req, res, fixed = {}) {
-  const f = readFilters(req.query, fixed);
+  const f = readFilters(fixed.cuisine ? { ...req.query, cuisine: fixed.cuisine } : req.query, fixed);
   // Nothing is listed until someone searches (text, state, city or cuisine; a city page counts as a city search)
   const searched = !!(f.q || f.state || f.city || f.cuisine);
   const rows = searched ? await search(f, null, 200) : [];
+  const kind = fixed.cuisine ? 'cuisine' : fixed.cityName ? 'city' : fixed.stateName ? 'state' : 'home';
+  // Only the clean landing pages go in Google. Search results (?q=, ?cuisine=…) are for people: noindex, but let links be followed.
+  const clean = Object.keys(req.query).every(k => k === 'lang');
+  const indexable = clean && (kind === 'home' || (kind === 'cuisine' ? rows.length >= 2 : rows.length >= 1));
+  const heading = fixed.cityName ? `${fixed.cityName}, ${fixed.state.toUpperCase()}` : '';
+  const canonical = kind === 'cuisine' ? `/${f.state}/${f.city}/cuisine/${encodeURIComponent(f.cuisine)}` : kind === 'city' ? `/${f.state}/${f.city}` : kind === 'state' ? `/${f.state}` : '/';
   const popular = searched ? [] : (await q(`SELECT lower(cuisine) c FROM restaurants WHERE cuisine <> '' AND NOT is_hidden GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 8`)).rows.map(r => r.c);
   const cities = (await q(
     `SELECT DISTINCT city, city_slug, state FROM restaurants WHERE NOT is_hidden
      AND ($1 = '' OR state = $1) ORDER BY city LIMIT 300`, [f.state])).rows;
   const cuisines = (await q(
     `SELECT DISTINCT lower(cuisine) c FROM restaurants WHERE cuisine <> '' AND NOT is_hidden ORDER BY 1 LIMIT 100`)).rows.map(r => r.c);
-  const heading = fixed.cityName ? `${fixed.cityName}, ${fixed.state.toUpperCase()}` : '';
-  res.type('html').send(R.directory({ rows: rows.map(toPoint), filters: f, cities, cuisines, heading, popular, searched }));
+  // Plain links so Google can walk from the home page to every city, and from a city to its cuisines
+  const blocks = [];
+  const cap = c => c[0].toUpperCase() + c.slice(1);
+  if (kind === 'home' && !searched) {
+    const st = (await q(`SELECT state, count(*)::int n FROM restaurants WHERE NOT is_hidden GROUP BY 1 ORDER BY n DESC, 1 LIMIT 60`)).rows;
+    const ci = (await q(`SELECT state, city_slug, min(city) city, count(*)::int n FROM restaurants WHERE NOT is_hidden GROUP BY 1, 2 ORDER BY n DESC, 3 LIMIT 40`)).rows;
+    if (st.length > 1) blocks.push({ title: i18n.tt('Browse by state'), links: st.map(x => ({ href: '/' + x.state, label: STATES[x.state] || x.state.toUpperCase(), n: x.n })) });
+    if (ci.length) blocks.push({ title: i18n.tt('Browse by city'), links: ci.map(x => ({ href: `/${x.state}/${x.city_slug}`, label: `${x.city}, ${x.state.toUpperCase()}`, n: x.n })) });
+  } else if (kind === 'state') {
+    const ci = (await q(`SELECT city_slug, min(city) city, count(*)::int n FROM restaurants WHERE NOT is_hidden AND state = $1 GROUP BY 1 ORDER BY n DESC, 2 LIMIT 200`, [f.state])).rows;
+    blocks.push({ title: i18n.tt('Cities in {place}', { place: fixed.stateName }), links: ci.map(x => ({ href: `/${f.state}/${x.city_slug}`, label: x.city, n: x.n })) });
+  } else if (kind === 'city') {
+    const cu = (await q(`SELECT lower(cuisine) c, count(*)::int n FROM restaurants WHERE NOT is_hidden AND cuisine <> '' AND state = $1 AND city_slug = $2 GROUP BY 1 ORDER BY n DESC, 1 LIMIT 20`, [f.state, f.city])).rows;
+    if (cu.length) blocks.push({ title: i18n.tt('Cuisines in {place}', { place: heading }), links: cu.map(x => ({ href: `/${f.state}/${f.city}/cuisine/${encodeURIComponent(x.c)}`, label: cap(x.c), n: x.n })) });
+  } else if (kind === 'cuisine') {
+    blocks.push({ title: i18n.tt('More in {place}', { place: heading }), links: [{ href: `/${f.state}/${f.city}`, label: i18n.tt('All restaurants in {place}', { place: heading }) }] });
+  }
+  res.type('html').send(R.directory({ rows: rows.map(toPoint), filters: f, cities, cuisines, heading, popular, searched,
+    kind, stateName: fixed.stateName || STATES[f.state] || '', cuisineName: fixed.cuisine || '', canonical,
+    robots: indexable ? '' : 'noindex, follow', browse: { blocks } }));
 }
 
 // Map API: restaurants inside the visible map area, with the same filters as the list
@@ -128,14 +152,21 @@ app.get('/', wrap((req, res) => renderDirectory(req, res)));
 app.get('/robots.txt', (req, res) => res.type('text/plain').send(
   `User-agent: *\nDisallow: /api/\nDisallow: /review/\nDisallow: /owner/\nDisallow: /claim/\nDisallow: /admin\nDisallow: /account\nDisallow: /report\nDisallow: /uploads/\n\nSitemap: ${SITE}/sitemap.xml\n`));
 app.get('/sitemap.xml', wrap(async (req, res) => {
-  const x = s => String(s).replace(/[<>&'"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
-  const rows = (await q(`SELECT state, city_slug, slug, updated_at FROM restaurants WHERE NOT is_hidden ORDER BY updated_at DESC LIMIT 45000`)).rows;
-  const cities = new Map();
-  for (const r of rows) { const k = `/${r.state}/${r.city_slug}`; if (!cities.has(k)) cities.set(k, r.updated_at); }
-  const url = (loc, mod) => `<url><loc>${x(SITE + loc)}</loc>${mod ? `<lastmod>${new Date(mod).toISOString().slice(0, 10)}</lastmod>` : ''}</url>`;
+  const x = v => String(v).replace(/[<>&'"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]));
+  const day = d => new Date(d).toISOString().slice(0, 10);
+  // Only pages worth showing in Google: restaurants that have a menu, and the state / city / cuisine pages built from them
+  const rows = (await q(`SELECT state, city_slug, slug, updated_at FROM restaurants WHERE NOT is_hidden AND current_menu_id IS NOT NULL ORDER BY updated_at DESC LIMIT 40000`)).rows;
+  const cities = (await q(`SELECT state, city_slug, max(updated_at) d FROM restaurants WHERE NOT is_hidden GROUP BY 1, 2 LIMIT 5000`)).rows;
+  const states = (await q(`SELECT state, max(updated_at) d FROM restaurants WHERE NOT is_hidden GROUP BY 1`)).rows;
+  const cuisines = (await q(`SELECT state, city_slug, lower(cuisine) c, max(updated_at) d FROM restaurants WHERE NOT is_hidden AND cuisine <> '' GROUP BY 1, 2, 3 HAVING count(*) >= 2 LIMIT 5000`)).rows;
+  const url = (loc, mod, alt) => `<url><loc>${x(SITE + loc)}</loc>${mod ? `<lastmod>${day(mod)}</lastmod>` : ''}${alt ? `<xhtml:link rel="alternate" hreflang="en" href="${x(SITE + loc)}"/><xhtml:link rel="alternate" hreflang="es" href="${x(SITE + loc + '?lang=es')}"/>` : ''}</url>`;
   res.set('Cache-Control', 'public, max-age=3600').type('application/xml').send(
-    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
-    [url('/'), url('/owners'), ...[...cities].map(([k, d]) => url(k, d)), ...rows.map(r => url(restaurantUrl(r), r.updated_at))].join('\n') + '\n</urlset>\n');
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n` +
+    [url('/'), url('/owners'),
+      ...states.map(r => url('/' + r.state, r.d)),
+      ...cities.map(r => url(`/${r.state}/${r.city_slug}`, r.d)),
+      ...cuisines.map(r => url(`/${r.state}/${r.city_slug}/cuisine/${encodeURIComponent(r.c)}`, r.d)),
+      ...rows.map(r => url(restaurantUrl(r), r.updated_at, true))].join('\n') + '\n</urlset>\n');
 }));
 
 // ---------- Plain pages ----------
@@ -349,6 +380,20 @@ app.use(owner.router);
 app.use(admin.router);
 
 // ---------- City and restaurant pages ----------
+app.get('/:state', wrap(async (req, res, next) => {
+  const state = req.params.state.toLowerCase();
+  if (!/^[a-z]{2}$/.test(state) || !STATES[state]) return next();
+  const has = (await q('SELECT 1 FROM restaurants WHERE state=$1 AND NOT is_hidden LIMIT 1', [state])).rows[0];
+  if (!has) return next();
+  return renderDirectory(req, res, { state, stateName: STATES[state] });
+}));
+app.get('/:state/:city/cuisine/:cuisine', wrap(async (req, res, next) => {
+  const state = req.params.state.toLowerCase(), city = req.params.city.toLowerCase(), cuisine = req.params.cuisine.toLowerCase();
+  if (!STATES[state]) return next();
+  const c = (await q('SELECT city FROM restaurants WHERE state=$1 AND city_slug=$2 AND lower(cuisine)=$3 AND NOT is_hidden LIMIT 1', [state, city, cuisine])).rows[0];
+  if (!c) return next();
+  return renderDirectory(req, res, { state, city, cityName: c.city, cuisine });
+}));
 app.get('/:state/:city', wrap(async (req, res, next) => {
   const state = req.params.state.toLowerCase();
   if (!STATES[state]) return next();

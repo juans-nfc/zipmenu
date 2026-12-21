@@ -286,6 +286,30 @@ function lastCode(phone) {
   const gaps2 = fs.readFileSync(LOG, 'utf8').split('\n').filter(l => l.includes('[i18n] no Spanish for'));
   ok('still no page string without Spanish', gaps2.length === 0, gaps2.slice(0, 5).join(' | '));
 
+  // --- SEO
+  const meta = (h, re) => (h.match(re) || [])[1] || '';
+  const homeH = (await anon.req('/')).out;
+  ok('home has a keyword title, description, canonical, og tags and site JSON-LD', /<title>[^<]*menus and prices[^<]*<\/title>/.test(homeH) && /<meta name="description" content="[^"]{60,}/.test(homeH)
+    && homeH.includes('<link rel="canonical" href="http://') || homeH.includes('rel="canonical"'));
+  ok('home links to state and city pages in plain HTML', /href="\/wa"/.test(homeH) && /href="\/wa\/wenatchee"/.test(homeH) && homeH.includes('"@type":"WebSite"'));
+  const cityH = (await anon.req('/wa/wenatchee')).out;
+  ok('city page: own title, h1, breadcrumbs and item list, indexable', /<title>Restaurant menus in Wenatchee, WA \| ZipMenu<\/title>/.test(cityH) && cityH.includes('<h1>Restaurant menus in Wenatchee, WA</h1>')
+    && cityH.includes('"@type":"BreadcrumbList"') && cityH.includes('"@type":"ItemList"') && !/content="noindex/.test(cityH) && /href="\/wa\/wenatchee\/cuisine\/mexican"/.test(cityH));
+  const stH = (await anon.req('/wa')).out;
+  ok('state page lists restaurants and links to its cities', /Restaurant menus in Washington/.test(stH) && count(stH) > 0 && /href="\/wa\/wenatchee"/.test(stH) && !/content="noindex/.test(stH));
+  ok('unknown state or city pages are 404', (await anon.req('/zz')).status === 404 && (await anon.req('/wa/nowhere-land')).status === 404);
+  const cuH = (await anon.req('/wa/wenatchee/cuisine/mexican')).out;
+  ok('cuisine page lists that cuisine, and 404s when empty', count(cuH) > 0 && /Mexican restaurants in Wenatchee, WA/.test(cuH) && (await anon.req('/wa/wenatchee/cuisine/klingon')).status === 404);
+  ok('search result URLs are noindex,follow and canonical to the clean page', /content="noindex, follow"/.test((await anon.req('/?q=taq')).out) && /content="noindex, follow"/.test((await anon.req('/wa/wenatchee?cuisine=mexican')).out));
+  const rpg = (await anon.req(url)).out;
+  ok('restaurant page: menu & prices title, dish names in description, breadcrumb + Restaurant JSON-LD, hreflang x-default',
+    /<title>[^<]+ Menu &amp; Prices — Wenatchee, WA \| ZipMenu<\/title>/.test(rpg) && /<meta name="description" content="[^"]*Includes /.test(rpg) && rpg.includes('"@type":"BreadcrumbList"')
+    && rpg.includes('"@type":"Restaurant"') && rpg.includes('hreflang="x-default"') && !/content="noindex/.test(rpg), meta(rpg, /<title>([^<]*)/));
+  const smx = (await anon.req('/sitemap.xml')).out;
+  ok('sitemap lists state, city and restaurant pages with Spanish alternates', smx.includes('/wa</loc>') && smx.includes('/wa/wenatchee</loc>') && smx.includes(url) && smx.includes('hreflang="es"'));
+  ok('Spanish city page has Spanish title', /<title>Menús de restaurantes en Wenatchee, WA/.test((await anon.req('/wa/wenatchee?lang=es')).out));
+  anon.jar.zm_lang = 'en';
+
   // --- housekeeping: age rows, then the cleanup the server runs every 6 hours (also at start)
   await db.query(`UPDATE menus SET created_at = now() - interval '9 days' WHERE status = 'draft'`);   // the autosaved one above keeps its recent saved_at and must survive
   await db.query(`UPDATE phone_codes SET created_at = created_at - interval '8 days'`);

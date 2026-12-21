@@ -1,4 +1,4 @@
-# ZipMenu (zipmenu.com) — v0.4
+# ZipMenu (zipmenu.com) — v0.5
 
 Free AI menus and a directory for small, local restaurants. Anyone snaps a photo of a menu, Claude reads it into structured JSON (English + Spanish), the uploader checks it, and it goes live at `zipmenu.com/<state>/<city>/<restaurant>` in one of four templates.
 
@@ -38,6 +38,13 @@ Update to the latest version from GitHub:
 Local test without an API key: set `MOCK_EXTRACT=1` and every upload returns a sample menu.
 
 The schema in `src/schema.sql` is applied automatically on every start (idempotent).
+
+## What changed in v0.5 (SEO)
+
+- **Landing pages Google can index:** state pages (`/wa`), city pages (`/wa/wenatchee`) and city + cuisine pages (`/wa/wenatchee/cuisine/mexican`, indexed only when two or more restaurants match). Each has its own title, description, heading, breadcrumb and item-list data.
+- **Crawlable links:** the home page links to every state and the biggest cities, state pages link to their cities, city pages link to their cuisines. Search results (`?q=`, `?cuisine=`…) are `noindex, follow` so they don't compete with the clean pages.
+- **Restaurant pages:** title "Name Menu & Prices — City, ST", a description that names real dishes, breadcrumb and Restaurant structured data (now with map coordinates), `x-default` language tag. A listing with no menu yet is `noindex` until someone adds one.
+- **Sitemap** now lists states, cities, cuisine pages and only restaurants that have a menu, with Spanish alternates. Social tags (`og:url`, `og:type`, Twitter card) added everywhere.
 
 ## What changed in v0.4
 
@@ -93,7 +100,7 @@ Copy `./backups` to another machine or a cloud bucket; a backup on the same disk
 
 ## Checks
 
-`test/verify.js` walks the verify, upload, publish, claim, lock, search, limits, report, delete, Spanish, lookup, editor and autosave flows (80 checks; start the app with `I18N_REPORT=1` so the Spanish check can see missing translations). Run it only against a throwaway copy with an empty database (it creates and overwrites listings):
+`test/verify.js` walks the verify, upload, publish, claim, lock, search, limits, report, delete, Spanish, lookup, editor and autosave flows (90 checks; start the app with `I18N_REPORT=1` so the Spanish check can see missing translations). Run it only against a throwaway copy with an empty database (it creates and overwrites listings):
 
 ```bash
 MOCK_EXTRACT=1 SMS_PROVIDER=log GEOCODE=0 ADMIN_PHONES="(509) 555-0100" SESSION_SECRET=x DATABASE_URL=postgres://… node src/server.js > app.log 2>&1 &

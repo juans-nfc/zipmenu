@@ -276,5 +276,20 @@ module.exports = {
   'Verify your mobile number to leave a review.': 'Verifique su celular para dejar una reseña.',
   'You’ve reviewed a lot today. Try again tomorrow.': 'Ha dejado muchas reseñas hoy. Inténtelo mañana.',
   'Tell us your role at the restaurant and the best way to confirm it (a few words is fine).': 'Díganos su puesto en el restaurante y la mejor forma de confirmarlo (con pocas palabras basta).',
-  'Not signed in.': 'No ha iniciado sesión.'
+  'Not signed in.': 'No ha iniciado sesión.',
+  'ZipMenu — restaurant menus and prices from small local restaurants': 'ZipMenu: menús y precios de restaurantes pequeños y locales',
+  'Find menus, prices and phone numbers for small, local restaurants near you, on a map. Free for restaurants — snap a photo of a menu and it goes online in seconds.': 'Encuentre en un mapa menús, precios y teléfonos de restaurantes pequeños y locales cerca de usted. Gratis para los restaurantes: tome una foto del menú y en segundos está en línea.',
+  'Restaurant menus in {place} | ZipMenu': 'Menús de restaurantes en {place} | ZipMenu',
+  'Browse restaurant menus, prices and phone numbers for small, local restaurants in {place}. Find your next meal on the map.': 'Vea menús, precios y teléfonos de restaurantes pequeños y locales en {place}. Encuentre su próxima comida en el mapa.',
+  '{cuisine} restaurants in {place}: menus and prices | ZipMenu': 'Restaurantes de comida {cuisine} en {place}: menús y precios | ZipMenu',
+  'See menus, prices and phone numbers for {cuisine} restaurants in {place}, from small, local places.': 'Vea menús, precios y teléfonos de restaurantes de comida {cuisine} en {place}, de negocios pequeños y locales.',
+  '{cuisine} restaurants in {place}': 'Restaurantes de comida {cuisine} en {place}',
+  'Restaurant menus in {place}': 'Menús de restaurantes en {place}',
+  'Menus, prices and phone numbers from small, local restaurants in {place}. Menus are added by diners and owners, so prices may change.': 'Menús, precios y teléfonos de restaurantes pequeños y locales en {place}. Los menús los suben clientes y dueños; los precios pueden cambiar.',
+  'Browse by state': 'Ver por estado',
+  'Browse by city': 'Ver por ciudad',
+  'Cities in {place}': 'Ciudades en {place}',
+  'Cuisines in {place}': 'Tipos de comida en {place}',
+  'More in {place}': 'Más en {place}',
+  'All restaurants in {place}': 'Todos los restaurantes en {place}'
 };

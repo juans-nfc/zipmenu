@@ -254,3 +254,10 @@ button,input,select,textarea{font:inherit}
   body.qe-on .tabbar{display:none}
   body.qe-on{padding-bottom:0}
 }
+
+/* SEO landing pages */
+.browse-wrap{padding-top:8px;padding-bottom:28px}
+.browse h2{font-size:1.05rem;margin:18px 0 8px}
+.browse .chip small{opacity:.6;margin-left:4px}
+.hero-crumbs{font-size:.85rem;opacity:.8;margin:0 0 10px}
+.hero-crumbs a{color:inherit}

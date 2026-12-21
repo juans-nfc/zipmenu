@@ -29,7 +29,7 @@ function tabBar() {
 
 const LOGO = `<a class="logo" href="/" aria-label="ZipMenu home">${PIN}<span><b>zip</b>menu</span></a>`;
 
-function page({ title, desc = '', body, lang = curLang(), head = '', canonical = '', scripts = [], bodyClass = '', noindex = false }) {
+function page({ title, desc = '', body, lang = curLang(), head = '', canonical = '', scripts = [], bodyClass = '', noindex = false, robots = '', ogType = 'website', ld = [] }) {
   const other = lang === 'es' ? 'en' : 'es';
   const sw = hereUrl() + (hereUrl().includes('?') ? '&' : '?') + 'lang=' + other;
   return `<!DOCTYPE html>
@@ -40,8 +40,10 @@ function page({ title, desc = '', body, lang = curLang(), head = '', canonical =
 <title>${esc(title)}</title>
 ${desc ? `<meta name="description" content="${esc(desc)}">` : ''}
 ${canonical ? `<link rel="canonical" href="${esc(SITE + canonical)}">` : ''}
-${noindex ? '<meta name="robots" content="noindex, nofollow">' : ''}<meta name="theme-color" content="#17110e">
-<meta property="og:site_name" content="ZipMenu"><meta property="og:title" content="${esc(title)}">
+${noindex ? '<meta name="robots" content="noindex, nofollow">' : robots ? `<meta name="robots" content="${esc(robots)}">` : '<meta name="robots" content="index, follow, max-image-preview:large">'}<meta name="theme-color" content="#17110e">
+<meta property="og:site_name" content="ZipMenu"><meta property="og:type" content="${ogType}"><meta property="og:title" content="${esc(title)}">
+${canonical ? `<meta property="og:url" content="${esc(SITE + canonical)}">` : ''}<meta name="twitter:card" content="summary"><meta name="twitter:title" content="${esc(title)}">
+${desc ? `<meta name="twitter:description" content="${esc(desc)}">` : ''}
 ${desc ? `<meta property="og:description" content="${esc(desc)}">` : ''}<meta property="og:image" content="${esc(SITE)}/static/icon-512.png">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="icon" href="/static/favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
@@ -49,6 +51,7 @@ ${desc ? `<meta property="og:description" content="${esc(desc)}">` : ''}<meta pr
 <link rel="stylesheet" href="${FONTS}">
 <link rel="stylesheet" href="/static/site.css?v=${V}">
 ${head}
+${ld.map(o => `<script type="application/ld+json">${jsonForScript(o)}</script>`).join('\n')}
 </head>
 <body class="${bodyClass}">
 <header class="nav"><div class="nav-in">${LOGO}
@@ -78,24 +81,51 @@ function card(r) {
 }
 const hue = s => [...String(s).toLowerCase()].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
 
-function directory({ rows, filters, cities, cuisines, heading, popular = [], searched = true }) {
+const cap = c => c ? c[0].toUpperCase() + c.slice(1) : c;
+function browseBlock(title, links) {
+  if (!links || !links.length) return '';
+  return `<nav class="browse" aria-label="${esc(title)}"><h2>${esc(title)}</h2><div class="chips">${links.map(l => `<a class="chip" href="${esc(l.href)}">${esc(l.label)}${l.n ? ` <small>${l.n}</small>` : ''}</a>`).join('')}</div></nav>`;
+}
+
+function directory({ rows, filters, cities, cuisines, heading, popular = [], searched = true, kind = 'home', stateName = '', cuisineName = '', robots = '', browse = {}, canonical = '' }) {
   const f = filters;
   const stateOpts = Object.entries(STATES).map(([k, v]) => `<option value="${k}"${f.state === k ? ' selected' : ''}>${esc(v)}</option>`).join('');
   const cityOpts = cities.map(c => `<option value="${esc(c.state + '/' + c.city_slug)}"${f.city === c.city_slug && (!f.state || f.state === c.state) ? ' selected' : ''}>${esc(c.city)}, ${esc(c.state.toUpperCase())}</option>`).join('');
   const cuisineOpts = cuisines.map(c => `<option value="${esc(c)}"${f.cuisine === c ? ' selected' : ''}>${esc(c[0].toUpperCase() + c.slice(1))}</option>`).join('');
   const points = rows.filter(r => r.lat != null);
   const filtered = f.q || f.state || f.city || f.cuisine;
+  const place = kind === 'state' ? stateName : heading;
+  const cn = cap(cuisineName);
+  const T = {
+    home: [tt('ZipMenu — restaurant menus and prices from small local restaurants'),
+           t('Find menus, prices and phone numbers for small, local restaurants near you, on a map. Free for restaurants — snap a photo of a menu and it goes online in seconds.')],
+    state: [tt('Restaurant menus in {place} | ZipMenu', { place }), tt('Browse restaurant menus, prices and phone numbers for small, local restaurants in {place}. Find your next meal on the map.', { place })],
+    city: [tt('Restaurant menus in {place} | ZipMenu', { place }), tt('Browse restaurant menus, prices and phone numbers for small, local restaurants in {place}. Find your next meal on the map.', { place })],
+    cuisine: [tt('{cuisine} restaurants in {place}: menus and prices | ZipMenu', { cuisine: cn, place }), tt('See menus, prices and phone numbers for {cuisine} restaurants in {place}, from small, local places.', { cuisine: cn, place })]
+  }[kind];
+  const h1 = kind === 'cuisine' ? t('{cuisine} restaurants in {place}', { cuisine: cn, place })
+    : kind === 'home' ? t('Menus from the places <em>down the street</em>') : t('Restaurant menus in {place}', { place });
+  const lede = kind === 'home' ? t("Find a menu, see it on the map, order by text. See one that's missing? Snap a photo — it's online in under a minute.")
+    : t('Menus, prices and phone numbers from small, local restaurants in {place}. Menus are added by diners and owners, so prices may change.', { place });
+  const crumbs = [['ZipMenu', '/']];
+  if (kind !== 'home') crumbs.push([stateName, `/${f.state}`]);
+  if (kind === 'city' || kind === 'cuisine') crumbs.push([heading, `/${f.state}/${f.city}`]);
+  if (kind === 'cuisine') crumbs.push([cn, canonical]);
+  const ld = kind === 'home' ? [{ '@context': 'https://schema.org', '@type': 'WebSite', name: 'ZipMenu', url: SITE + '/', description: T[1] },
+      { '@context': 'https://schema.org', '@type': 'Organization', name: 'ZipMenu', url: SITE + '/', logo: SITE + '/static/icon-512.png' }]
+    : [{ '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: crumbs.map(([name, href], i) => ({ '@type': 'ListItem', position: i + 1, name, item: SITE + href })) },
+       { '@context': 'https://schema.org', '@type': 'ItemList', name: h1.replace(/<[^>]+>/g, ''), itemListElement: rows.slice(0, 100).map((r, i) => ({ '@type': 'ListItem', position: i + 1, url: SITE + r.url, name: r.name })) }];
+  const crumbHtml = kind === 'home' ? '' : `<nav class="crumbs hero-crumbs" aria-label="Breadcrumb">${crumbs.map(([n, h], i) => i === crumbs.length - 1 ? `<span>${esc(n)}</span>` : `<a href="${esc(h)}">${esc(n)}</a>`).join(' › ')}</nav>`;
   return page({
-    title: heading ? `${heading} ${t('menus')} — ZipMenu` : t('ZipMenu — menus from small local restaurants'),
-    desc: t('Find menus from small, local restaurants on a map. Free for restaurants — snap a photo of a menu and it goes online in seconds.'),
-    canonical: heading ? `/${f.state}/${f.city}` : '/',
+    title: T[0], desc: T[1], robots,
+    canonical: canonical || '/', ld,
     bodyClass: 'home',
     head: `<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" crossorigin>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" crossorigin defer></script>`,
     body: `<section class="hero"><div class="hero-in">
-  <p class="kicker">${PIN} ${heading ? t('Local menus') : t('Free · local · no chains')}</p>
-  <h1>${heading ? esc(heading) + ' ' + t('menus') : t('Menus from the places <em>down the street</em>')}</h1>
-  <p class="lede">${t("Find a menu, see it on the map, order by text. See one that's missing? Snap a photo — it's online in under a minute.")}</p>
+  ${crumbHtml}<p class="kicker">${PIN} ${kind !== 'home' ? t('Local menus') : t('Free · local · no chains')}</p>
+  <h1>${h1}</h1>
+  <p class="lede">${lede}</p>
   <form class="search" method="get" action="/#results">
     <input name="q" type="search" placeholder="${t('Tacos, pho, pizza, restaurant name…')}" value="${esc(f.q)}" aria-label="${t('Search')}">
     <select name="state" aria-label="${t('State')}"><option value="">${t('Any state')}</option>${stateOpts}</select>
@@ -123,6 +153,7 @@ function directory({ rows, filters, cities, cuisines, heading, popular = [], sea
       <p class="mapnote" id="mapnote"${points.length ? ' hidden' : ''}>${searched ? t('Restaurants appear on the map once their address is located.') : t('Pan and zoom to your town, then press Search this area, or tap Near me.')}</p></div>
   </div>
 </section>
+${browse.blocks && browse.blocks.length ? `<section class="wrap browse-wrap">${browse.blocks.map(b => browseBlock(b.title, b.links)).join('')}</section>` : ''}
 <script id="points" type="application/json">${jsonForScript({ rows: points, filters: f, cartoKey: process.env.CARTO_KEY || '' })}</script>`,
     scripts: ['/static/map.js']
   });
@@ -240,8 +271,24 @@ function menuPage({ r, menu, lang, template, qr = '', reviews = { rows: [], coun
         : `<div class="item">${inner}</div>`;
     }).join('')}</div></section>`).join('');
 
+  const secNames = (menu?.data.sections || []).map(s => tr(s.name, 'en')).filter(Boolean);
+  const dishes = (menu?.data.sections || []).flatMap(s => (s.items || []).map(i => tr(i.name, 'en'))).filter(Boolean);
+  const bits = [`${r.name} menu with prices in ${r.city}, ${r.state.toUpperCase()}`];
+  if (r.cuisine) bits.push(r.cuisine);
+  if (reviews.count) bits.push(`${reviews.avg}★ from ${reviews.count} review${reviews.count === 1 ? '' : 's'}`);
+  let seoDesc = bits.join(' · ') + '.';
+  const extra = dishes.slice(0, 5).join(', ') || secNames.slice(0, 4).join(', ');
+  if (menu && extra) seoDesc += ` Includes ${extra}${dishes.length > 5 ? ' and more' : ''}.`;
+  if (seoDesc.length > 158) seoDesc = seoDesc.slice(0, 155).replace(/[,\s]+\S*$/, '') + '…';
+  if (!menu) seoDesc = `${r.name} in ${r.city}, ${r.state.toUpperCase()}${r.cuisine ? ` · ${r.cuisine}` : ''}. No menu online yet: add it in a minute with a photo.`;
+  const crumbLd = { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [
+    { '@type': 'ListItem', position: 1, name: 'ZipMenu', item: SITE + '/' },
+    { '@type': 'ListItem', position: 2, name: STATES[r.state] || r.state.toUpperCase(), item: SITE + '/' + r.state },
+    { '@type': 'ListItem', position: 3, name: r.city, item: SITE + '/' + r.state + '/' + r.city_slug },
+    { '@type': 'ListItem', position: 4, name: r.name, item: SITE + url }] };
   const ld = {
     '@context': 'https://schema.org', '@type': 'Restaurant', name: r.name, url: SITE + url,
+    geo: r.lat != null && r.lng != null ? { '@type': 'GeoCoordinates', latitude: r.lat, longitude: r.lng } : undefined,
     servesCuisine: r.cuisine || undefined, telephone: r.phone || undefined,
     address: { '@type': 'PostalAddress', streetAddress: r.address || undefined, addressLocality: r.city, addressRegion: r.state.toUpperCase(), postalCode: r.zip || undefined, addressCountry: 'US' },
     sameAs: r.website ? 'https://' + r.website : undefined,
@@ -254,13 +301,15 @@ function menuPage({ r, menu, lang, template, qr = '', reviews = { rows: [], coun
   };
 
   return page({
-    title: `${r.name} ${menu ? 'menu' : ''} — ${r.city}, ${r.state.toUpperCase()} | ZipMenu`,
-    desc: `${r.name}${menu ? ' menu with prices' : ''}${r.cuisine ? ` · ${r.cuisine}` : ''} · ${r.city}, ${r.state.toUpperCase()}${reviews.count ? ` · ${reviews.avg}★ from ${reviews.count} review${reviews.count === 1 ? '' : 's'}` : ''}.`,
+    title: menu ? `${r.name} Menu & Prices — ${r.city}, ${r.state.toUpperCase()} | ZipMenu` : `${r.name} — ${r.city}, ${r.state.toUpperCase()} | ZipMenu`,
+    desc: seoDesc,
+    robots: menu ? '' : 'noindex, follow',   // a listing with no menu yet is thin: keep it out of Google until it has one
+    ogType: 'restaurant.restaurant',
     lang,
     canonical: url + (lang === 'es' ? '?lang=es' : ''),
     head: `<link rel="stylesheet" href="/static/templates.css?v=${V}">
-<link rel="alternate" hreflang="en" href="${esc(SITE + url)}"><link rel="alternate" hreflang="es" href="${esc(SITE + url)}?lang=es">
-<script type="application/ld+json">${jsonForScript(ld)}</script>`,
+<link rel="alternate" hreflang="en" href="${esc(SITE + url)}"><link rel="alternate" hreflang="es" href="${esc(SITE + url)}?lang=es"><link rel="alternate" hreflang="x-default" href="${esc(SITE + url)}">`,
+    ld: [ld, crumbLd],
     body: `<main class="stage">
   <p class="crumbs"><a href="/?state=${r.state}">${esc(STATES[r.state] || r.state.toUpperCase())}</a> › <a href="/${r.state}/${r.city_slug}">${esc(r.city)}</a> › <a href="?lang=${other}${template !== r.template ? '&t=' + template : ''}" hreflang="${other}">${L.switch}</a>
     <button type="button" class="qr-btn" id="qrOpen" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM18 18h3v3h-3zM18 14h3v2M14 18h2v3" fill="none" stroke="currentColor" stroke-width="2"/></svg>${L.share}</button></p>
