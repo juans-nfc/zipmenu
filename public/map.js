@@ -29,7 +29,16 @@
   // ----- map -----
   function initMap() {
     if (map || !window.L) return;
-    map = L.map('map', { scrollWheelZoom: false, zoomControl: true });
+    // On a phone one finger scrolls the page and two fingers move or zoom the map, so the map can't trap the page
+    const touch = matchMedia('(pointer: coarse)').matches;
+    map = L.map('map', { scrollWheelZoom: false, zoomControl: true, dragging: !touch, tap: false });
+    if (touch) {
+      const wrap = document.querySelector('.mapwrap'), hint = document.createElement('div');
+      hint.className = 'maphint'; hint.textContent = t('Use two fingers to move the map', 'Use dos dedos para mover el mapa');
+      wrap.appendChild(hint);
+      let timer;
+      $('map').addEventListener('touchstart', e => { if (e.touches.length === 1) { hint.classList.add('on'); clearTimeout(timer); timer = setTimeout(() => hint.classList.remove('on'), 1600); } else hint.classList.remove('on'); }, { passive: true });
+    }
     map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
     // CARTO basemap (needs a free key). If CARTO refuses the tiles (bad key, website restriction, quota),
     // switch to the standard OpenStreetMap tiles so the map is never blank.
