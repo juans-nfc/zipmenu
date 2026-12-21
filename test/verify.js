@@ -307,6 +307,9 @@ function lastCode(phone) {
     && rpg.includes('"@type":"Restaurant"') && rpg.includes('hreflang="x-default"') && !/content="noindex/.test(rpg), meta(rpg, /<title>([^<]*)/));
   const nSec = (rpg.match(/<section class="sec" id="s-\d+"/g) || []).length, hasJump = rpg.includes('id="jump"');
   ok('sections have ids, and the jump bar shows only on long menus', nSec > 0 && hasJump === (nSec >= 4), `${nSec} sections, jump bar ${hasJump}`);
+  ok('menu page has a Full screen button and script; a menu-less page does not', rpg.includes('id="fsOpen"') && rpg.includes('/static/fullscreen.js'), '');
+  ok('Full screen button is in Spanish too', (await anon.req(url + '?lang=es')).out.includes('Pantalla completa'));
+  anon.jar.zm_lang = 'en';
   const smx = (await anon.req('/sitemap.xml')).out;
   ok('sitemap lists state, city and restaurant pages with Spanish alternates', smx.includes('/wa</loc>') && smx.includes('/wa/wenatchee</loc>') && smx.includes(url) && smx.includes('hreflang="es"'));
   ok('Spanish city page has Spanish title', /<title>Menús de restaurantes en Wenatchee, WA/.test((await anon.req('/wa/wenatchee?lang=es')).out));

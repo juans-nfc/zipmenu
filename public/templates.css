@@ -194,3 +194,17 @@ textarea.qe-in{resize:vertical;min-height:42px}
 .sec{scroll-margin-top:var(--jumph,120px)}
 body.qe-on .jump{display:none}
 @media print{.jump{display:none}}
+
+/* ---------- Full-screen menu ---------- */
+.fs-btn{margin-inline-start:auto}
+.fs-btn + .qr-btn{margin-inline-start:0}
+.fs-top{position:fixed;top:0;left:0;right:0;z-index:2100;display:flex;align-items:center;justify-content:space-between;gap:12px;height:calc(52px + env(safe-area-inset-top));padding:env(safe-area-inset-top) 12px 0 16px;background:rgba(23,17,14,.94);color:#fff;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.fs-top b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px}
+.fs-exit{flex:none;min-height:40px;padding:8px 14px;border:1.5px solid rgba(255,255,255,.5);border-radius:999px;background:transparent;color:#fff;font-weight:700;font-size:15px;font-family:inherit;cursor:pointer}
+.fs-exit:focus-visible{outline:3px solid #ffb703;outline-offset:2px}
+html.fs .nav,html.fs .tabbar,html.fs .foot,html.fs .stage > :not(.menu),html.fs .menu .m-contact,html.fs .menu .m-foot{display:none !important}
+html.fs body{padding-bottom:0}
+html.fs .stage{padding:calc(52px + env(safe-area-inset-top)) 0 40px;max-width:none}
+html.fs .menu{max-width:880px;border-radius:0;box-shadow:none;min-height:calc(100vh - 52px)}
+@media(min-width:900px){html.fs .menu{border-radius:0 0 18px 18px;box-shadow:0 10px 40px rgba(0,0,0,.12)}html.fs body{background:#ece7df}}
+@media print{.fs-btn,.fs-top{display:none}}

@@ -7,7 +7,8 @@
   const nav = document.querySelector('.nav');
   const root = document.documentElement;
   const measure = () => {
-    const n = nav ? nav.getBoundingClientRect().height : 60;
+    const top = document.querySelector('.fs-top') || nav;   // in full-screen mode the slim exit bar replaces the site header
+    const n = top ? top.getBoundingClientRect().height : 60;
     root.style.setProperty('--navh', n + 'px');
     root.style.setProperty('--jumph', (n + bar.getBoundingClientRect().height + 10) + 'px');
   };
@@ -40,6 +41,6 @@
     measure();
     const off = parseFloat(getComputedStyle(root).getPropertyValue('--jumph')) || 120;
     scrollTo({ top: scrollY + s.getBoundingClientRect().top - off - 6, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-    history.replaceState(null, '', '#' + s.id);
+    history.replaceState(history.state, '', '#' + s.id);
   });
 })();

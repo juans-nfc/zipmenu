@@ -1,4 +1,4 @@
-# ZipMenu (zipmenu.com) — v0.6
+# ZipMenu (zipmenu.com) — v0.7
 
 Free AI menus and a directory for small, local restaurants. Anyone snaps a photo of a menu, Claude reads it into structured JSON (English + Spanish), the uploader checks it, and it goes live at `zipmenu.com/<state>/<city>/<restaurant>` in one of four templates.
 
@@ -38,6 +38,10 @@ Update to the latest version from GitHub:
 Local test without an API key: set `MOCK_EXTRACT=1` and every upload returns a sample menu.
 
 The schema in `src/schema.sql` is applied automatically on every start (idempotent).
+
+## What changed in v0.7
+
+- **Full screen menu.** A "Full screen" button on every menu page shows only the menu: no site header, footer, reviews or share box. A slim bar at the top has the restaurant name and an **Exit full screen** button (Esc and the browser's Back button also exit). The section tabs stick under that bar, and text ordering still works. On desktop and Android it also uses the browser's real full screen; iPhone Safari can't do that for web pages, so there it fills the screen inside the browser. English and Spanish.
 
 ## What changed in v0.6
 
@@ -105,7 +109,7 @@ Copy `./backups` to another machine or a cloud bucket; a backup on the same disk
 
 ## Checks
 
-`test/verify.js` walks the verify, upload, publish, claim, lock, search, limits, report, delete, Spanish, lookup, editor and autosave flows (91 checks; start the app with `I18N_REPORT=1` so the Spanish check can see missing translations). Run it only against a throwaway copy with an empty database (it creates and overwrites listings):
+`test/verify.js` walks the verify, upload, publish, claim, lock, search, limits, report, delete, Spanish, lookup, editor and autosave flows (93 checks; start the app with `I18N_REPORT=1` so the Spanish check can see missing translations). Run it only against a throwaway copy with an empty database (it creates and overwrites listings):
 
 ```bash
 MOCK_EXTRACT=1 SMS_PROVIDER=log GEOCODE=0 ADMIN_PHONES="(509) 555-0100" SESSION_SECRET=x DATABASE_URL=postgres://… node src/server.js > app.log 2>&1 &
