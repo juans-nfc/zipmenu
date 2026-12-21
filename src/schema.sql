@@ -188,3 +188,5 @@ ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS source_id TEXT;              --
 ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS source_confidence REAL;      -- 0..1 "this place exists" score from the dataset
 CREATE UNIQUE INDEX IF NOT EXISTS restaurants_source_idx ON restaurants (data_source, source_id) WHERE source_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS restaurants_menu_city_idx ON restaurants (state, city_slug) WHERE current_menu_id IS NOT NULL;
+ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS hidden_reason TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS reports_gone_once ON reports (restaurant_id, phone_id) WHERE kind = 'gone' AND phone_id IS NOT NULL;

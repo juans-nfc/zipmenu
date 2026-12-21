@@ -231,6 +231,8 @@ Rules: no chains (`src/chains.js`, add names there), no closed places, nothing u
 
 Search and indexing with many menu-less listings: the directory pages 48 at a time (`PAGE_SIZE`), page 2+ is `noindex, follow`, and a state, city or cuisine page is indexed and put in the sitemap only when it has at least one menu (cuisine pages: two). Listings without a menu stay out of the sitemap and are `noindex`. `/data-sources` carries the license credit and a note that the data was changed; keep it linked in the footer.
 
+Cleaning out places that have closed (v0.11.3): any verified phone can tap "Mark permanently closed" on an unclaimed listing. Each phone counts once. `CLOSED_REPORTS_TO_HIDE` (default 2) different phones hide an unclaimed listing that has no menu; claimed listings and listings with a menu are never hidden automatically and show up as `gone` reports in /admin instead. Restoring a hidden listing in /admin clears its flags. Listings that came from the dataset also say "This listing comes from open data and may be out of date." Importer option `--require-contact` skips places with neither a phone number nor a website, which are the likeliest to be long gone (add `--min-confidence 0.7` for a stricter cut; use `--dry-run` to see how many each setting removes).
+
 ## Next
 
 Polish and features from the launch-readiness review that are still open: structured hours and "Open now", jump-to-section bar and print layout, stale-menu notice, share-preview image, directory pagination and fuzzy search, owner rename/move, multiple managers, version history, view counts, embeddable menu, specials, print-ready menus, bulk seeding with a chain filter.

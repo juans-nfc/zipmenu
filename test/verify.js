@@ -387,7 +387,30 @@ function lastCode(phone) {
     ok('metrics sitemap count still matches the real sitemap after the import, and counts dataset listings', mj2.sitemapUrls === ((await anon.req('/sitemap.xml')).out.match(/<loc>/g) || []).length && mj2.totals.from_dataset === 31, `${mj2.sitemapUrls} / ${mj2.totals.from_dataset}`);
     ok('data sources page credits Overture and Foursquare, and is linked in the footer', /Overture/.test((await anon.req('/data-sources')).out) && /Apache License/.test((await anon.req('/data-sources')).out) && (await anon.req('/')).out.includes('href="/data-sources"'));
     ok('data sources page has a Spanish footer label', (await anon.req('/?lang=es')).out.includes('Fuentes de datos')); anon.jar.zm_lang = 'en';
+    const f2 = path.join(os.tmpdir(), `places2-${process.pid}.csv`);
+    fs.writeFileSync(f2, [H, ['n1', 'Quiet Corner Cafe', 'cafe', 'food_and_drink>cafe', 'cafe', 0.9, '', '', '3 Elm St', 'Leavenworth', 'WA', '98826', 47.6, -120.6, '', 'open'].join(',')].join('\n'));
+    const rc = execFileSync('node', ['src/import-places.js', f2, '--dry-run', '--require-contact', '--states', 'wa,or'], { encoding: 'utf8' });
+    const rc0 = execFileSync('node', ['src/import-places.js', f2, '--dry-run', '--states', 'wa,or'], { encoding: 'utf8' });
+    fs.unlinkSync(f2);
+    ok('--require-contact skips places with no phone and no website (and only with the option)', /no phone or website/.test(rc) && /would add: 1 /.test(rc0), rc.split('\n').find(l => /no phone or website/.test(l)));
     fs.unlinkSync(f);
+
+    // "permanently closed" flags
+    const gone = await one(`SELECT id, slug FROM restaurants WHERE source_id = 'g5'`), gurl = `/wa/leavenworth/${gone.slug}`;
+    anon.ip = '10.55.0.1'; A.ip = '10.55.0.2'; C.ip = '10.55.0.3'; Z.ip = '10.55.0.4';
+    ok('closed flag needs a verified phone', (await anon.post('/api/closed', { restaurant_id: gone.id })).status === 401);
+    ok('listing page offers the flag (button when verified, verify link when not) and says it is open data', (await A.req(gurl)).out.includes('id="closedBtn"') && /href="\/add\?next=[^"]*"[^>]*>Verify your phone to report it closed/.test((await anon.req(gurl)).out) && (await anon.req(gurl)).out.includes('comes from open data'));
+    const g1 = await A.post('/api/closed', { restaurant_id: gone.id }), g1b = await A.post('/api/closed', { restaurant_id: gone.id });
+    ok('one flag from one phone does not hide it, and the same phone counts once', g1.status === 200 && !g1.out.hidden && !g1b.out.hidden && (await anon.req(gurl)).status === 200);
+    const g2 = await C.post('/api/closed', { restaurant_id: gone.id });
+    ok('a second phone hides an unclaimed, menu-less listing', g2.out.hidden === true && (await anon.req(gurl)).status === 404 && (await one(`SELECT hidden_reason FROM restaurants WHERE id=$1`, [gone.id])).hidden_reason === 'closed-reports');
+    await Z.post(`/api/admin/restaurant/${gone.id}`, { hidden: false });
+    ok('an admin can restore it, which clears the flags', (await anon.req(gurl)).status === 200 && (await one(`SELECT hidden_reason FROM restaurants WHERE id=$1`, [gone.id])).hidden_reason === null && +(await one(`SELECT count(*) n FROM reports WHERE kind='gone' AND restaurant_id=$1 AND status='open'`, [gone.id])).n === 0);
+    const live = await one(`SELECT id FROM restaurants WHERE current_menu_id IS NOT NULL AND NOT claimed AND NOT is_hidden LIMIT 1`);
+    if (live) {
+      await A.post('/api/closed', { restaurant_id: live.id }); const lv = await C.post('/api/closed', { restaurant_id: live.id });
+      ok('a listing with a menu is never hidden automatically (goes to the admin queue)', lv.status === 200 && !lv.out.hidden && !(await one(`SELECT is_hidden FROM restaurants WHERE id=$1`, [live.id])).is_hidden);
+    }
   }
 
   await db.query(`INSERT INTO restaurants (state, city_slug, slug, name, city) VALUES ('wa','east-wenatchee','la-fonda-oaxaquena','La Fonda Oaxaqueña','East Wenatchee')`);

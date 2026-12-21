@@ -153,7 +153,10 @@ router.post('/api/admin/review/:id', express.json(), wrap(async (req, res) => {
 router.post('/api/admin/restaurant/:id', express.json(), wrap(async (req, res) => {
   if (!(await adminOnly(req, res, true))) return;
   const id = +req.params.id || 0;
-  if (typeof req.body.hidden === 'boolean') await q('UPDATE restaurants SET is_hidden = $2 WHERE id = $1', [id, req.body.hidden]);
+  if (typeof req.body.hidden === 'boolean') {
+    await q('UPDATE restaurants SET is_hidden = $2, hidden_reason = CASE WHEN $2 THEN hidden_reason ELSE NULL END WHERE id = $1', [id, req.body.hidden]);
+    if (!req.body.hidden) await q(`UPDATE reports SET status = 'closed' WHERE kind = 'gone' AND restaurant_id = $1`, [id]);   // restoring a place wipes the closed-flags against it
+  }
   if (req.body.unclaim === true) await q(`UPDATE restaurants SET claimed = false, owner_phone_id = NULL, claimed_at = NULL, menu_locked = false, text_orders = false WHERE id = $1`, [id]);
   res.json({ ok: true });
 }));
@@ -195,6 +198,8 @@ router.post('/api/admin/change/:id', express.json(), wrap(async (req, res) => {
 
 // ---------- Reports and removal requests (anyone, no account needed) ----------
 const KINDS = new Set(['menu', 'review', 'listing', 'removal']);
+// "Permanently closed" flags: this many different verified phones hide an unclaimed, menu-less listing by themselves
+const GONE_TO_HIDE = Math.max(1, +process.env.CLOSED_REPORTS_TO_HIDE || 2);
 const reportLimit = rateLimit({ windowMs: 60 * 60 * 1000, limit: 8, standardHeaders: 'draft-7', legacyHeaders: false,
   message: { error: 'Too many reports from this connection. Try again in an hour.' } });
 
@@ -220,6 +225,27 @@ router.post('/api/report', reportLimit, express.json(), wrap(async (req, res) =>
     [kind, r.id, reviewId, p?.id || null, req.ip, contact, body]);
   console.log(`[report] ${kind} report for restaurant ${r.id}`);
   res.json({ ok: true });
+}));
+
+// "This place has closed": one flag per verified phone. Unclaimed listings with no menu hide themselves after GONE_TO_HIDE flags;
+// anything claimed or with a menu goes to the admin queue instead (an admin can restore a hidden listing; that also clears its flags)
+router.post('/api/closed', reportLimit, express.json(), wrap(async (req, res) => {
+  const p = await phone.currentPhone(req);
+  if (!p) return fail(res, 401, 'Verify your phone number first, so one person cannot report a place twice.');
+  const r = (await q('SELECT id, claimed, owner_phone_id, current_menu_id, is_hidden FROM restaurants WHERE id = $1', [+req.body.restaurant_id || 0])).rows[0];
+  if (!r || r.is_hidden) return fail(res, 404, 'Restaurant not found.');
+  if (r.owner_phone_id === p.id) return fail(res, 403, 'You manage this restaurant. Use the owner tools to change it.');
+  await q(`INSERT INTO reports (kind, restaurant_id, phone_id, ip, body) VALUES ('gone', $1, $2, $3, 'Reported permanently closed')
+           ON CONFLICT (restaurant_id, phone_id) WHERE kind = 'gone' AND phone_id IS NOT NULL DO NOTHING`, [r.id, p.id, req.ip]);
+  const n = +(await q(`SELECT count(DISTINCT phone_id) n FROM reports WHERE kind = 'gone' AND restaurant_id = $1 AND status = 'open'`, [r.id])).rows[0].n;
+  let hidden = false;
+  if (n >= GONE_TO_HIDE && !r.claimed && !r.current_menu_id) {
+    await q(`UPDATE restaurants SET is_hidden = true, hidden_reason = 'closed-reports' WHERE id = $1`, [r.id]);
+    await q(`UPDATE reports SET status = 'closed' WHERE kind = 'gone' AND restaurant_id = $1`, [r.id]);
+    hidden = true;
+  }
+  console.log(`[report] gone report ${n} for restaurant ${r.id}${hidden ? ' (hidden)' : ''}`);
+  res.json({ ok: true, hidden });
 }));
 
 // ---------- Your data ----------

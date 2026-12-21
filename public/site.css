@@ -274,3 +274,4 @@ button,input,select,textarea{font:inherit}
 .mt-bar.a{background:var(--zip)}.mt-bar.b{background:#3b82a6}.mt-bar.c{background:#2f9e6b}.mt em{font-style:normal;color:var(--mute);font-size:13px}
 
 .pager{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 2px 6px;grid-column:1/-1}
+.linklike{background:none;border:0;padding:0;font:inherit;color:var(--zip-t);text-decoration:underline;cursor:pointer}

@@ -7,6 +7,7 @@
 //   docker compose exec app node src/import-places.js /tmp/places.csv               # do it (safe to run again)
 //   options: --min-confidence 0.55   --limit 500   --states wa,or   --show 8 (sample names skipped per reason)
 //
+// Option --require-contact: also skip places with neither a phone number nor a website (these are the ones most often long gone).
 // Rules: no chains, no closed places, no low-confidence guesses, no non-food places. A place already on ZipMenu (same
 // phone, or same name and street) is never duplicated or overwritten; at most its map location is filled in.
 // Phone numbers from a dataset are NOT trusted for instant claims (phone_source = 'dataset'): an admin approves claims.
@@ -57,8 +58,9 @@ async function main() {
   const args = process.argv.slice(2);
   const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
   const file = args.find((a, i) => !a.startsWith('--') && !['--min-confidence', '--limit', '--states', '--show'].includes(args[i - 1]));
-  if (!file) { console.log('Usage: node src/import-places.js <places.csv> [--dry-run] [--min-confidence 0.55] [--states wa,or] [--limit N] [--show 8]'); process.exit(1); }
+  if (!file) { console.log('Usage: node src/import-places.js <places.csv> [--dry-run] [--min-confidence 0.55] [--require-contact] [--states wa,or] [--limit N] [--show 8]'); process.exit(1); }
   const dry = args.includes('--dry-run'), minConf = +opt('--min-confidence', 0.55), limit = +opt('--limit', 0) || Infinity, show = +opt('--show', 5);
+  const needContact = args.includes('--require-contact');
   const states = String(opt('--states', '')).toLowerCase().split(',').filter(Boolean);
 
   await migrate();
@@ -79,6 +81,7 @@ async function main() {
     const why = judge(row, minConf, states);
     if (why) { skip(why, row.name); continue; }
     const state = row.state.toLowerCase().replace(/^us-/, '');
+    if (needContact && !digits(row.phone) && !cleanSite(row.website)) { skip('no phone or website', row.name); continue; }
     if (bySrc.has('overture:' + row.id)) { skip('already imported', row.name); continue; }
 
     const i = sanitizeRestaurant({ name: titleCase(row.name.trim()), city: cleanCity(row.city), state, address: row.address, zip: row.zip,
