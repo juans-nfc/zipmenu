@@ -71,8 +71,11 @@ function readFilters(src, fixed = {}) {
 }
 
 // One search used by the list, the map and the map API. bbox = [west, south, east, north]
+// Accent-insensitive matching: "oaxaquena" finds "Oaxaqueña", "cafe" finds "Café"
+const foldJs = v => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const SQLFOLD = x => `translate(lower(${x}),'áàâäãåéèêëíìîïóòôöõúùûüñç','aaaaaaeeeeiiiiooooouuuunc')`;
 async function search(f, bbox, limit = 60, offset = 0) {
-  const like = '%' + f.q.replace(/[%_\\]/g, '\\$&') + '%';
+  const like = '%' + foldJs(f.q).replace(/[%_\\]/g, '\\$&') + '%';
   const b = bbox || [null, null, null, null];
   const { rows } = await q(
     `SELECT r.id, r.slug, r.name, r.city, r.city_slug, r.state, r.cuisine, r.claimed, r.lat, r.lng, r.updated_at,
@@ -81,22 +84,22 @@ async function search(f, bbox, limit = 60, offset = 0) {
      LEFT JOIN LATERAL (SELECT round(avg(rating)::numeric, 1) avg_rating, count(*) review_count
                         FROM reviews WHERE restaurant_id = r.id AND NOT hidden) rv ON true
      WHERE NOT r.is_hidden
-       AND ($1 = '' OR r.name ILIKE $2 OR r.cuisine ILIKE $2 OR r.city ILIKE $2 OR r.menu_text ILIKE $2)
+       AND ($1 = '' OR ${SQLFOLD('r.name')} LIKE $2 OR ${SQLFOLD('r.cuisine')} LIKE $2 OR ${SQLFOLD('r.city')} LIKE $2 OR ${SQLFOLD('r.menu_text')} LIKE $2)
        AND ($3 = '' OR r.state = $3)
        AND ($4 = '' OR r.city_slug = $4)
        AND ($5 = '' OR lower(r.cuisine) = $5)
        AND ($6::float8 IS NULL OR (r.lng BETWEEN $6 AND $8 AND r.lat BETWEEN $7 AND $9))
-     ORDER BY (lower(r.name) LIKE lower($11) || '%') DESC, (m.id IS NOT NULL) DESC, m.published_at DESC NULLS LAST, r.name, r.id LIMIT $10 OFFSET $12`,
-    [f.q, like, f.state, f.city, f.cuisine, b[0], b[1], b[2], b[3], limit, f.q.replace(/[%_\\]/g, '\\$&'), offset]);
+     ORDER BY (${SQLFOLD('r.name')} LIKE $11 || '%') DESC, (m.id IS NOT NULL) DESC, m.published_at DESC NULLS LAST, r.name, r.id LIMIT $10 OFFSET $12`,
+    [f.q, like, f.state, f.city, f.cuisine, b[0], b[1], b[2], b[3], limit, foldJs(f.q).replace(/[%_\\]/g, '\\$&'), offset]);
   return rows;
 }
 
 // How many match (all, and with a menu): drives paging and which landing pages are worth indexing
 async function searchCounts(f) {
-  const like = '%' + f.q.replace(/[%_\\]/g, '\\$&') + '%';
+  const like = '%' + foldJs(f.q).replace(/[%_\\]/g, '\\$&') + '%';
   const r = (await q(
     `SELECT count(*)::int total, count(r.current_menu_id)::int with_menu FROM restaurants r
-     WHERE NOT r.is_hidden AND ($1 = '' OR r.name ILIKE $2 OR r.cuisine ILIKE $2 OR r.city ILIKE $2 OR r.menu_text ILIKE $2)
+     WHERE NOT r.is_hidden AND ($1 = '' OR ${SQLFOLD('r.name')} LIKE $2 OR ${SQLFOLD('r.cuisine')} LIKE $2 OR ${SQLFOLD('r.city')} LIKE $2 OR ${SQLFOLD('r.menu_text')} LIKE $2)
        AND ($3 = '' OR r.state = $3) AND ($4 = '' OR r.city_slug = $4) AND ($5 = '' OR lower(r.cuisine) = $5)`,
     [f.q, like, f.state, f.city, f.cuisine])).rows[0];
   return r;
@@ -392,8 +395,8 @@ app.get('/api/lookup', lookupLimit, wrap(async (req, res) => {
 app.get('/owners', wrap(async (req, res) => {
   const qs = String(req.query.q || '').trim().slice(0, 80);
   const rows = qs ? (await q(`SELECT id, name, city, state, cuisine, claimed FROM restaurants
-    WHERE NOT is_hidden AND name ILIKE $1 ORDER BY (lower(name) LIKE lower($2) || '%') DESC, name LIMIT 30`,
-    ['%' + qs.replace(/[%_\\]/g, '\\$&') + '%', qs.replace(/[%_\\]/g, '\\$&')])).rows : [];
+    WHERE NOT is_hidden AND ${SQLFOLD('name')} LIKE $1 ORDER BY (${SQLFOLD('name')} LIKE $2 || '%') DESC, name LIMIT 30`,
+    ['%' + foldJs(qs).replace(/[%_\\]/g, '\\$&') + '%', foldJs(qs).replace(/[%_\\]/g, '\\$&')])).rows : [];
   res.type('html').send(R.ownersPage({ q: qs, rows }));
 }));
 app.get('/claim', (req, res) => res.redirect('/owners'));

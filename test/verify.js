@@ -390,6 +390,9 @@ function lastCode(phone) {
     fs.unlinkSync(f);
   }
 
+  await db.query(`INSERT INTO restaurants (state, city_slug, slug, name, city) VALUES ('wa','east-wenatchee','la-fonda-oaxaquena','La Fonda Oaxaqueña','East Wenatchee')`);
+  ok('search ignores accents (oaxaquena finds Oaxaqueña, and the reverse)', (await anon.req('/?q=oaxaquena')).out.includes('La Fonda Oaxaque') && (await anon.req('/?q=' + encodeURIComponent('oaxaqueña'))).out.includes('La Fonda Oaxaque') && (await anon.req('/owners?q=fonda+oaxaquena')).out.includes('La Fonda Oaxaque'));
+
   // --- housekeeping: age rows, then the cleanup the server runs every 6 hours (also at start)
   await db.query(`UPDATE menus SET created_at = now() - interval '9 days' WHERE status = 'draft'`);   // the autosaved one above keeps its recent saved_at and must survive
   await db.query(`UPDATE phone_codes SET created_at = created_at - interval '8 days'`);
