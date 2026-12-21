@@ -18,7 +18,7 @@ const { sanitizeRestaurant } = require('./menu');
 const { isChain } = require('./chains');
 
 const ACCEPT = /restaurant|diner|eatery|pizz|food_truck|cafe|coffee|bakery|bistro|grill|taqueria|bbq|barbecue|burger|sandwich|deli\b|buffet|steakhouse|sushi|noodle|taco|gastropub|\bpub\b|tavern/i;
-const REJECT = /gas_station|grocery|convenience|supermarket|liquor|school|hospital|hotel|casino|catering|food_court|wholesale|vending|brewery|winery|cannabis|lodging/i;
+const REJECT = /gas_station|grocery|convenience|supermarket|liquor|school|hospital|hotel|casino|catering|food_court|wholesale|vending|winery|cannabis|lodging/i;
 const THIRD_PARTY = /(facebook|instagram|yelp|doordash|ubereats|grubhub|tripadvisor|google|toasttab|order\.online|menufy|seamless|postmates|linktr\.ee|opentable)\./i;
 
 // Cuisine label from the dataset's category (kept to a short list so the cuisine pages stay useful)
@@ -42,7 +42,7 @@ const cleanSite = u => {
 const cleanCity = c => titleCase(String(c || '').trim());
 
 function judge(row, minConf, states) {
-  const name = (row.name || '').trim(), state = (row.state || '').toLowerCase(), city = (row.city || '').trim();
+  const name = (row.name || '').trim(), state = (row.state || '').toLowerCase().replace(/^us-/, ''), city = (row.city || '').trim();
   const cat = `${row.category || ''} ${row.hierarchy || ''}`.toLowerCase();
   if (!name || name.length < 2) return 'no name';
   if (!city || !STATES[state] || (states.length && !states.includes(state))) return 'no city or wrong state';
@@ -78,7 +78,7 @@ async function main() {
     seen++;
     const why = judge(row, minConf, states);
     if (why) { skip(why, row.name); continue; }
-    const state = row.state.toLowerCase();
+    const state = row.state.toLowerCase().replace(/^us-/, '');
     if (bySrc.has('overture:' + row.id)) { skip('already imported', row.name); continue; }
 
     const i = sanitizeRestaurant({ name: titleCase(row.name.trim()), city: cleanCity(row.city), state, address: row.address, zip: row.zip,

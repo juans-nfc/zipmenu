@@ -41,7 +41,9 @@ def main():
         con.execute("INSTALL httpfs; LOAD httpfs; SET s3_region='us-west-2';")
         src = f"read_parquet('s3://overturemaps-us-west-2/release/{rel}/theme=places/type=place/*', hive_partitioning=1)"
     inlist = ','.join("'%s'" % s.replace("'", '') for s in states)
-    where = f"addresses[1].country = 'US' AND addresses[1].region IN ({inlist})"
+    # Overture writes the region as 'US-WA' for most records and 'WA' for some, so accept both
+    inlist2 = inlist + ',' + ','.join("'US-%s'" % s.replace("'", '') for s in states)
+    where = f"addresses[1].country = 'US' AND addresses[1].region IN ({inlist2})"
     if a.list_categories:
         for row in con.execute(f"SELECT taxonomy.primary c, count(*) n FROM {src} WHERE {where} GROUP BY 1 ORDER BY 2 DESC LIMIT 400").fetchall():
             print(f'{row[1]:>8}  {row[0]}')
@@ -51,7 +53,7 @@ def main():
       COPY (
         SELECT id, names.primary AS name, taxonomy.primary AS category, array_to_string(taxonomy.hierarchy, '>') AS hierarchy,
                basic_category, round(confidence, 3) AS confidence, phones[1] AS phone, websites[1] AS website,
-               addresses[1].freeform AS address, addresses[1].locality AS city, addresses[1].region AS state,
+               addresses[1].freeform AS address, addresses[1].locality AS city, regexp_replace(addresses[1].region, '^US-', '') AS state,
                addresses[1].postcode AS zip, round(bbox.ymin, 6) AS lat, round(bbox.xmin, 6) AS lng,
                brand.names.primary AS brand, operating_status AS status
         FROM {src}
