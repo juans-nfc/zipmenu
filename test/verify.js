@@ -424,7 +424,11 @@ function lastCode(phone) {
       const pages = {
         '/good/': '<html><body><h1>Fogata Taqueria</h1><a href="/good/menu">Our Menu</a></body></html>',
         '/good/menu': `<html><body><h1>Fogata Taqueria menu</h1><ul>${price(8)}</ul><p>${'Fresh tortillas every day. '.repeat(30)}</p></body></html>`,
-        '/empty/': '<html><body><h1>Empty Site Cafe</h1><p>Come visit us.</p></body></html>'
+        '/empty/': '<html><body><h1>Empty Site Cafe</h1><p>Come visit us.</p></body></html>',
+        '/chainp/': '<html><body><h1>Chainp Burrito</h1><a href="/chainp/menu">Our Menu</a></body></html>',
+        '/chainp/menu': `<html><body><h1>Chainp Burrito menu</h1><ul>${Array.from({ length: 12 }, (_, i) => `<li>Burrito number ${i + 1}</li>`).join('')}</ul><p>${'Fresh tortillas every day. '.repeat(30)}</p></body></html>`,
+        '/chaing/': '<html><body><h1>Chaing Grill</h1><a href="/chaing/menu">Our Menu</a></body></html>',
+        '/chaing/menu': `<html><body><h1>Chaing Grill menu</h1><ul>${price(8)}</ul><p>${'Fresh food every day. '.repeat(30)}</p></body></html>`
       };
       const body = pages[req.url.split('?')[0]];
       res.writeHead(body ? 200 : 404, { 'Content-Type': 'text/html' }); res.end(body || 'no');
@@ -452,6 +456,20 @@ function lastCode(phone) {
     const batch = (out.match(/--revert (\S+)/) || [])[1];
     const rv = await run(['--revert', batch]);
     ok('a whole run can be taken back', /Took back 1 menu/.test(rv) && !(await st(good.id)).m, rv.trim());
+    // chains (one website, many listings) and the "no prices on the page" pre-check
+    const insC = (name, website, n) => db.query(`INSERT INTO restaurants (state, city_slug, slug, name, city, phone, website, phone_source) VALUES ('wa','chainton',$1,$2,'Chainton','(509) 555-0922',$3,'dataset') RETURNING id`, [name.toLowerCase().replace(/\W+/g, '-') + '-' + n, name, website]).then(r => r.rows[0].id);
+    const np = [await insC('Chainp Burrito', base + '/chainp/', 1), await insC('Chainp Burrito', base + '/chainp/', 2), await insC('Chainp Burrito', base + '/chainp/', 3)];
+    const gp = [await insC('Chaing Grill', base + '/chaing/', 1), await insC('Chaing Grill', base + '/chaing/', 2)];
+    const cout = await run(['--publish', '--limit', '10', '--min-items', '5', '--pause', '0', '--state', 'wa', '--city', 'chainton']);
+    const stn = async id => (await one(`SELECT menu_fetch_status s, menu_fetch_note n, current_menu_id m FROM restaurants WHERE id=$1`, [id]));
+    const n1 = await stn(np[0]), n2 = await stn(np[1]), n3 = await stn(np[2]);
+    ok('a page that shows no prices is not sent to the AI', n1.s === 'thin' && /AI not called/.test(n1.n) && /not sent to the AI/.test(cout), cout);
+    ok('the other locations of a chain whose site gave nothing inherit that result (one attempt, not three)', n2.s === 'thin' && n3.s === 'thin' && /same website/.test(n2.n) && (cout.match(/▶ Chainp/g) || []).length <= 3 && (cout.match(/not sent to the AI/g) || []).length === 1, cout);
+    const g1 = await stn(gp[0]), g2 = await stn(gp[1]);
+    const rm = await one(`SELECT ai_model FROM menus WHERE restaurant_id=$1 AND source='web'`, [gp[1]]);
+    ok('every location of a chain with a good menu gets it, the second one without another AI call', g1.s === 'published' && g2.s === 'published' && g1.m && g2.m && /reused/.test(rm.ai_model || ''), cout);
+    const { keyOf, priceHits } = require('../src/bulk-menus');
+    ok('same-website detection ignores www, scheme, trailing slash and query; price detection', keyOf('https://www.Meltdown.com/food/?a=1') === keyOf('meltdown.com/food') && keyOf('a.com/x') !== keyOf('a.com/y') && priceHits('Burrito $9.50  Taco 4.25 Soup $6') === 3 && priceHits('Burrito  Taco  Soup') === 0);
     const { isPrivateIp } = require(process.env.WEB_JS || '../src/web');
     ok('private network addresses are refused', isPrivateIp('192.168.1.5') && isPrivateIp('10.0.0.1') && isPrivateIp('127.0.0.1') && isPrivateIp('169.254.169.254') && !isPrivateIp('93.184.216.34'));
     srv.close();
