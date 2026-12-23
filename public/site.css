@@ -115,6 +115,7 @@ button,input,select,textarea{font:inherit}
 .drop::before{content:"";width:44px;height:44px;margin-bottom:6px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b87a00' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h3l2-3h6l2 3h3v13H4z'/%3E%3Ccircle cx='12' cy='13' r='4'/%3E%3C/svg%3E") center/contain no-repeat}
 .drop input{position:absolute;inset:0;opacity:0;cursor:pointer}
 .thumbs{display:flex;gap:8px;flex-wrap:wrap}.thumbs img{width:76px;height:100px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
+.thumbs .th{position:relative;display:inline-block}.thumbs .thx{position:absolute;top:-7px;right:-7px;width:26px;height:26px;border-radius:50%;border:0;background:#222;color:#fff;font:700 16px/26px system-ui;padding:0;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.4)}
 .status{min-height:24px;font-weight:700}.status.err{color:#c62828}
 
 /* ---------- Review editor ---------- */

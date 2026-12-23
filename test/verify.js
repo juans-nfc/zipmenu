@@ -259,6 +259,8 @@ function lastCode(phone) {
   ok('lookup never shows hidden listings', (await anon.req('/api/lookup?q=' + encodeURIComponent(named.name.slice(0, 4)))).out.rows.every(r => r.id !== 1));
   await Z.post('/api/admin/restaurant/1', { hidden: false });
   ok('the add page has the "already here?" box', (await A.req('/add')).out.includes('id="dupes"'));
+  { const ap = (await A.req('/add')).out, addjs = require('fs').readFileSync(require('path').join(__dirname, '../public/add.js'), 'utf8');
+    ok('the photo picker keeps earlier photos: no browser-level "required", a max for the script, and the script adds instead of replacing', /id="photos"[^>]*data-max="\d+"/.test(ap) && !/id="photos"[^>]*required/.test(ap) && /picked\.push\(f\)/.test(addjs) && /input\.value = ''/.test(addjs) && /for \(const f of picked\) fd\.append\('photos'/.test(addjs)); }
 
   // --- editor: tags, options, section notes, order, autosave
   const ED = await new User('(509) 555-0166').login();

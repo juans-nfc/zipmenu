@@ -183,8 +183,8 @@ function addPage({ restaurant, phone, next = '' }) {
   <form id="addForm" class="stack-form">
     ${restaurant ? `<input type="hidden" name="restaurant_id" value="${restaurant.id}">` : ''}
     <label class="drop" id="drop">
-      <input id="photos" name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple required>
-      <span><b>${t('Choose or take photos')}</b><br><small>${t('Up to {n} pages · JPG, PNG or WebP', { n: process.env.MAX_PHOTOS || 6 })}</small></span>
+      <input id="photos" name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple data-max="${process.env.MAX_PHOTOS || 6}">
+      <span><b id="dropMain">${t('Choose or take photos')}</b><br><small>${t('Up to {n} pages · JPG, PNG or WebP', { n: process.env.MAX_PHOTOS || 6 })}</small></span>
     </label>
     <div id="thumbs" class="thumbs"></div>
     ${restaurant ? '' : `

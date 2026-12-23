@@ -93,13 +93,31 @@
     } catch { return file; }
   }
 
-  input.addEventListener('change', () => {
+  // Photos pile up: every camera shot or pick is ADDED to the list (a plain file input would replace the earlier ones)
+  const MAX = +input.dataset.max || 6, picked = [];
+  const sameFile = (a, b) => a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
+  const dropMain = $('dropMain'), dropText = dropMain.textContent;
+  function draw() {
     thumbs.innerHTML = '';
+    picked.forEach((f, i) => {
+      const box = document.createElement('span'); box.className = 'th';
+      const img = document.createElement('img'); img.src = URL.createObjectURL(f); img.alt = f.name;
+      const x = document.createElement('button'); x.type = 'button'; x.className = 'thx'; x.textContent = '\u00d7'; x.setAttribute('aria-label', t('Remove this photo', 'Quitar esta foto'));
+      x.addEventListener('click', () => { picked.splice(i, 1); draw(); show(''); });
+      box.append(img, x); thumbs.appendChild(box);
+    });
+    dropMain.textContent = picked.length ? t('Add another photo', 'Agregar otra foto') + ` (${picked.length}/${MAX})` : dropText;
+  }
+  input.addEventListener('change', () => {
+    let over = false;
     for (const f of input.files) {
-      const img = document.createElement('img');
-      img.src = URL.createObjectURL(f); img.alt = f.name;
-      thumbs.appendChild(img);
+      if (picked.some(p => sameFile(p, f))) continue;
+      if (picked.length >= MAX) { over = true; continue; }
+      picked.push(f);
     }
+    input.value = '';   // so the next shot (even of the same page) triggers change again
+    draw();
+    show(over ? t(`Up to ${MAX} photos — the extra ones were not added.`, `Hasta ${MAX} fotos; no se agregaron las demás.`) : '', over);
   });
 
   // The upload returns at once with a job key; the menu is read in the background and we ask for the result
@@ -130,12 +148,12 @@
   };
   form.addEventListener('submit', async e => {
     e.preventDefault();
-    if (!input.files.length) { show(t('Add at least one photo.', 'Agregue al menos una foto.'), true); return; }
+    if (!picked.length) { show(t('Add at least one photo.', 'Agregue al menos una foto.'), true); return; }
     go.disabled = true; show(t('Uploading photos…', 'Subiendo las fotos…'));
     try {
       const fd = new FormData(form);
       fd.delete('photos');
-      for (const f of input.files) fd.append('photos', await shrink(f));
+      for (const f of picked) fd.append('photos', await shrink(f));
       const res = await fetch('/api/extract', { method: 'POST', body: fd });
       const out = await res.json().catch(() => ({}));
       if (out.needVerify) { location.reload(); return; }
