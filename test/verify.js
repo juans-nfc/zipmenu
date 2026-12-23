@@ -477,6 +477,24 @@ function lastCode(phone) {
     srv.close();
   }
 
+  // --- admin can fix a listing (name typos in the open dataset)
+  {
+    const mk = async (name, slug) => (await one(`INSERT INTO restaurants (state, city_slug, slug, name, city, phone, data_source, phone_source) VALUES ('wa','wenatchee',$1,$2,'Wenatchee','(509) 555-0777','overture','dataset') RETURNING id`, [slug, name])).id;
+    const typo = await mk('American - Mexucan Cafe', 'american-mexucan-cafe');
+    ok('a non-admin cannot edit a listing', (await anon.post(`/api/admin/edit/${typo}`, { name: 'Nope' })).status === 403 && (await A.post(`/api/admin/edit/${typo}`, { name: 'Nope' })).status === 403 && (await A.req(`/admin/edit/${typo}`)).status === 404);
+    ok('the admin sees an Edit listing bar on the restaurant page, others do not', (await Z.req('/wa/wenatchee/american-mexucan-cafe')).out.includes(`/admin/edit/${typo}`) && !(await anon.req('/wa/wenatchee/american-mexucan-cafe')).out.includes('/admin/edit/') && !(await A.req('/wa/wenatchee/american-mexucan-cafe')).out.includes('/admin/edit/'));
+    ok('the edit page shows the current name', (await Z.req(`/admin/edit/${typo}`)).out.includes('American - Mexucan Cafe'));
+    ok('an empty name is refused', (await Z.post(`/api/admin/edit/${typo}`, { name: '  ' })).status === 400);
+    const fixed = await Z.post(`/api/admin/edit/${typo}`, { name: 'American - Mexican Cafe', address: '3135 Warehouse Rd', phone: '(509) 663-1451', fix_url: false });
+    const row = await one(`SELECT name, slug, phone_source, data_source FROM restaurants WHERE id=$1`, [typo]);
+    ok('the admin can fix the name; the web address and data origin stay unless asked', fixed.status === 200 && row.name === 'American - Mexican Cafe' && row.slug === 'american-mexucan-cafe' && row.phone_source === 'dataset' && (await anon.req('/wa/wenatchee/american-mexucan-cafe')).out.includes('American - Mexican Cafe'));
+    const moved = await Z.post(`/api/admin/edit/${typo}`, { name: 'American - Mexican Cafe', fix_url: true });
+    ok('"change the web address too" renames the address', moved.status === 200 && (await one(`SELECT slug FROM restaurants WHERE id=$1`, [typo])).slug === 'american-mexican-cafe' && (await anon.req('/wa/wenatchee/american-mexican-cafe')).status === 200);
+    const other = await mk('Taken Place', 'taken-place');
+    const clash = await Z.post(`/api/admin/edit/${other}`, { name: 'American Mexican Cafe', fix_url: true });
+    ok('a web address already used by another listing is refused, nothing changes', clash.status === 409 && (await one(`SELECT name FROM restaurants WHERE id=$1`, [other])).name === 'Taken Place');
+  }
+
   // --- recent places cookie + map defaults
   {
     const home = (await anon.req('/')).out, pg = (await anon.req(url)).out;

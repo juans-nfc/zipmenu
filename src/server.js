@@ -459,7 +459,7 @@ app.get('/:state/:city/:slug', wrap(async (req, res, next) => {
   const lang = req.lang;
   const template = TEMPLATE_IDS.has(req.query.t) ? req.query.t : (TEMPLATE_IDS.has(r.template) ? r.template : 'classic');
   const qr = await QR.toString(SITE + restaurantUrl(r), { ...qrOpts, type: 'svg' });
-  res.type('html').send(R.menuPage({ r, menu, lang, template, qr, reviews: rv, me: p ? { id: p.id, isOwner: r.owner_phone_id === p.id } : null }));
+  res.type('html').send(R.menuPage({ r, menu, lang, template, qr, reviews: rv, me: p ? { id: p.id, isOwner: r.owner_phone_id === p.id, isAdmin: !!p.isAdmin } : null }));
 }));
 
 app.get('/healthz', wrap(async (req, res) => {

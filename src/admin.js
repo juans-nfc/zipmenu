@@ -6,6 +6,8 @@ const { q, pool } = require('./db');
 const phone = require('./phone');
 const geo = require('./geocode');
 const R = require('./render');
+const { slugify } = require('./util');
+const { sanitizeRestaurant } = require('./menu');
 
 const router = express.Router();
 const fail = (res, status, error) => res.status(status).json({ error });
@@ -161,6 +163,36 @@ router.post('/api/admin/restaurant/:id', express.json(), wrap(async (req, res) =
   }
   if (req.body.unclaim === true) await q(`UPDATE restaurants SET claimed = false, owner_phone_id = NULL, claimed_at = NULL, menu_locked = false, text_orders = false WHERE id = $1`, [id]);
   res.json({ ok: true });
+}));
+
+// Fix a listing's details (typos in the dataset's name, a wrong address…). Admin only; the owner tools leave the name alone on purpose.
+router.get('/admin/edit/:id', wrap(async (req, res) => {
+  if (!(await adminOnly(req, res, false))) return;
+  const r = (await q('SELECT * FROM restaurants WHERE id = $1', [+req.params.id || 0])).rows[0];
+  if (!r) return send(res, R.message({ title: 'Not found', text: "We couldn't find that restaurant.", status: 404 }));
+  res.type('html').send(R.adminEditPage({ r }));
+}));
+
+router.post('/api/admin/edit/:id', express.json(), wrap(async (req, res) => {
+  if (!(await adminOnly(req, res, true))) return;
+  const r = (await q('SELECT * FROM restaurants WHERE id = $1', [+req.params.id || 0])).rows[0];
+  if (!r) return fail(res, 404, 'Restaurant not found.');
+  const d = sanitizeRestaurant({ ...req.body, city: r.city, state: r.state });
+  if (!d.name) return fail(res, 400, 'The name can’t be empty.');
+  let slug = r.slug;
+  if (req.body.fix_url === true) {
+    slug = slugify(d.name);
+    if (slug !== r.slug && (await q('SELECT 1 FROM restaurants WHERE state = $1 AND city_slug = $2 AND slug = $3 AND id <> $4', [r.state, r.city_slug, slug, r.id])).rows.length)
+      return fail(res, 409, `The address /${r.state}/${r.city_slug}/${slug} is already used by another listing. Keep the old address or change the name a little.`);
+  }
+  const moved = (r.address || '') !== d.address || (r.zip || '') !== d.zip;
+  await q(`UPDATE restaurants SET name = $2, slug = $3, address = $4, zip = $5, phone = $6, website = $7, cuisine = $8,
+             phone_changed_at = CASE WHEN phone IS DISTINCT FROM $6 THEN now() ELSE phone_changed_at END,
+             lat = CASE WHEN $9 THEN NULL ELSE lat END, lng = CASE WHEN $9 THEN NULL ELSE lng END, updated_at = now() WHERE id = $1`,
+    [r.id, d.name, slug, d.address, d.zip, d.phone, d.website, d.cuisine, moved]);
+  if (moved) geo.enqueue(r.id);
+  console.log(`[admin] edited listing ${r.id}: "${r.name}" -> "${d.name}"${slug !== r.slug ? ` (address ${r.slug} -> ${slug})` : ''}`);
+  res.json({ ok: true, url: `/${r.state}/${r.city_slug}/${slug}` });
 }));
 
 // Block a number; hide_uploads also hides the unclaimed restaurants whose current menu it uploaded

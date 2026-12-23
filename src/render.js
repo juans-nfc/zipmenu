@@ -322,6 +322,7 @@ function menuPage({ r, menu, lang, template, qr = '', reviews = { rows: [], coun
   <p class="crumbs"><a href="/?state=${r.state}">${esc(STATES[r.state] || r.state.toUpperCase())}</a> › <a href="/${r.state}/${r.city_slug}">${esc(r.city)}</a> › <a href="?lang=${other}${template !== r.template ? '&t=' + template : ''}" hreflang="${other}">${L.switch}</a>
     ${menu ? `<button type="button" class="qr-btn fs-btn" id="fsOpen" data-exit="${L.exitFs}" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>${L.fullscreen}</button>` : ''}
     <button type="button" class="qr-btn" id="qrOpen" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM18 18h3v3h-3zM18 14h3v2M14 18h2v3" fill="none" stroke="currentColor" stroke-width="2"/></svg>${L.share}</button></p>
+  ${me?.isAdmin ? `<div class="owner-bar admin-bar"><span>Admin</span><span class="ob-act"><a class="chip" href="/admin/edit/${r.id}">✏️ Edit listing</a></span></div>` : ''}
   ${me?.isOwner ? `<div class="owner-bar"><span>✓ ${L.ownerBar}</span><span class="ob-act"><button type="button" class="btn" id="qeToggle">✏️ ${L.quickEdit}</button><a class="chip" href="/owner/${r.id}">${L.manage}</a></span></div>
   <script id="qeData" type="application/json">${jsonForScript({ id: r.id, lang, sections: menu?.data.sections || [] })}</script>` : ''}
   <span id="recRec" hidden data-u="${esc(url)}" data-n="${esc(r.name)}" data-c="${esc([r.city, String(r.state).toUpperCase()].filter(Boolean).join(', '))}"></span>
@@ -607,6 +608,30 @@ function accountPage({ phone, counts, owned }) {
 }
 
 // ---------- Admin ----------
+// Admin: fix a listing's details (admin pages are English only)
+function adminEditPage({ r }) {
+  const f = (label, name, v, attrs = '') => `<label><span>${label}</span><input name="${name}" value="${esc(v || '')}" ${attrs}></label>`;
+  return page({
+    title: `Edit listing — ${r.name}`, noindex: true,
+    body: `<section class="wrap narrow">
+  <p class="muted"><a href="${restaurantUrl(r)}">← ${esc(r.name)}</a> · <a href="/admin">Admin</a></p>
+  <h1>Edit listing</h1>
+  <form id="aeForm" class="stack-form" data-id="${r.id}">
+    ${f('Name', 'name', r.name, 'maxlength="120" required')}
+    ${f('Address', 'address', r.address, 'maxlength="200"')}
+    <div class="two">${f('ZIP', 'zip', r.zip, 'maxlength="10"')}${f('Phone', 'phone', r.phone, 'maxlength="40"')}</div>
+    ${f('Website', 'website', r.website, 'maxlength="200"')}
+    ${f('Cuisine', 'cuisine', r.cuisine, 'maxlength="40"')}
+    <label class="check"><input type="checkbox" name="fix_url"> Also change the web address to match the name (<code>${esc(restaurantUrl(r))}</code> stops working)</label>
+    <p class="muted">${esc(r.city)}, ${esc(String(r.state).toUpperCase())} · ${esc(r.data_source || 'diner')}${r.claimed ? ' · claimed by an owner' : ''}</p>
+    <button class="btn big" id="aeGo">Save</button>
+    <p id="aeStatus" class="status" role="status"></p>
+  </form>
+</section>`,
+    scripts: ['/static/admin-edit.js']
+  });
+}
+
 function adminPage({ claims, reports, uploads, changes, spend, hidden, budgets }) {
   const when = d => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const link = x => x.rid ? `<a href="/${x.state}/${x.city_slug}/${x.slug}" target="_blank">${esc(x.name)}</a> <small>${esc(x.city)}, ${esc(x.state.toUpperCase())}</small>` : '<i>(not published)</i>';
@@ -770,4 +795,4 @@ function message({ title, text, status = 200 }) {
   return { status, html: page({ title: `${tt(title)} — ZipMenu`, body: `<section class="wrap narrow"><h1>${t(title)}</h1><p>${t(text)}</p><p><a class="btn" href="/">${t('Back to ZipMenu')}</a></p></section>` }) };
 }
 
-module.exports = { page, directory, addPage, reviewPage, menuPage, posterPage, ownersPage, claimPage, ownerPage, adminPage, metricsPage, reportPage, accountPage, legalPage, message, esc, TEMPLATES };
+module.exports = { page, directory, addPage, reviewPage, menuPage, posterPage, ownersPage, claimPage, ownerPage, adminPage, adminEditPage, metricsPage, reportPage, accountPage, legalPage, message, esc, TEMPLATES };

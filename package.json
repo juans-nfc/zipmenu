@@ -1,6 +1,6 @@
 {
   "name": "zipmenu",
-  "version": "0.13.3",
+  "version": "0.13.4",
   "private": true,
   "description": "ZipMenu — free AI menus and directory for small restaurants",
   "main": "src/server.js",
